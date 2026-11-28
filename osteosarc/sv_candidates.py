@@ -1,11 +1,19 @@
 """637 candidate structural variants worth a closer look, with their evidence."""
 
+import gzip
 import json
 from pathlib import Path
 
 
-def load_sv_candidates():
+def load_sv_candidates(path=None):
     """Load the SV candidates (sv-candidates-v1); needs no network.
+
+    Parameters
+    ----------
+    path : str or Path, optional
+        Explicit path to a ``sv_candidates.json.gz`` or uncompressed
+        ``sv_candidates.json`` file. When omitted, loads the packaged
+        ``sv_candidates.json.gz`` (falling back to ``sv_candidates.json``).
 
     Returns
     -------
@@ -25,5 +33,13 @@ def load_sv_candidates():
     Protein hypotheses and ranking are produced by Isovar/Topiary, not inferred
     from membership in this catalogue.
     """
-    path = Path(__file__).with_name("data") / "sv_candidates.json"
-    return json.loads(path.read_text())
+    if path is None:
+        data_dir = Path(__file__).with_name("data")
+        gz_path = data_dir / "sv_candidates.json.gz"
+        path = gz_path if gz_path.exists() else data_dir / "sv_candidates.json"
+    else:
+        path = Path(path)
+    raw = path.read_bytes()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return json.loads(raw.decode("utf-8"))

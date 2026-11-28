@@ -52,7 +52,7 @@ include = ["osteosarc*"]
 version = {attr = "osteosarc._version.__version__"}
 
 [tool.setuptools.package-data]
-osteosarc = ["data/*.json", "data/bundles/*.json"]
+osteosarc = ["data/*.json", "data/*.json.gz", "data/bundles/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

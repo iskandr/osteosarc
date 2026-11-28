@@ -1,6 +1,8 @@
 """The shared interest set must retain unproductive and unassessed SVs too."""
 
 
+import json
+
 from osteosarc import load_panel, load_sv_candidates, validate_recipe
 
 
@@ -41,3 +43,10 @@ def test_expression_and_missing_rna_remain_sample_and_source_scoped():
     assert t3["split_path_templates"] is None and t3["status"] == "not_complete"
     # Same adjacency reported by separate callers is not two independent events.
     assert targets["SV0179"]["adjacency_group_id"] == targets["SV0546"]["adjacency_group_id"]
+
+
+def test_load_sv_candidates_accepts_explicit_uncompressed_path(tmp_path):
+    catalogue = load_sv_candidates()
+    plain = tmp_path / "sv_candidates.json"
+    plain.write_text(json.dumps(catalogue), encoding="utf-8")
+    assert load_sv_candidates(plain) == catalogue
