@@ -39,6 +39,8 @@ corrections=False. See [Snapshots and cache](snapshots.md).
 | `data.file(key)` | One file, by its key in the bucket, its URL or a table's name |
 | `data.variants(gene="MAP2")` | The variants page, with alleles; also by ID, vaccine, pipeline or status |
 | `data.variants("all")`, `data.variants("vaccine")` | Every entry, or just the vaccine targets |
+| `data.fusion_provenance()`, `data.rna_fusions()` | Reconciled CTAT-LR-FUSION sample provenance, T3 input inventory, and comparison availability (preserving raw concordance booleans) |
+| `data.variant_sources()` | Snapshot-pinned VCF/BCF variant-source inventory joining stable file IDs and exact VCF sample columns to reviewed specimen/normal groups, callers, gVCF scope, and processing relationships |
 | `data.vaccines`, `data.vaccine_peptides("mRNA")` | Vaccine targets with ELISPOT results; the vaccines' peptides |
 | `data.timeline` | Every dated event: treatments, procedures, scans, MRD and labs |
 | `data.timeline.render()`, `.listing()`, `.around("2025-01-28")` | A chart by month, one line per event, or a week around a date |
@@ -58,7 +60,7 @@ ID or key, and turn them into dictionaries with to_records. See
 | `data.local_path(file)` | The file's downloaded copy, or None, without using the network |
 | `data.downloads()` | Everything downloaded and extracted, with local paths |
 | `data.inspect_alignment(file)` | A BAM's header and genome build, without its reads |
-| `data.parse(file)` | A table or JSON file's contents; values stay as text |
+| `data.parse(file)`, `data.table(name)` | A table or JSON file's contents (e.g. `data.table("rna_fusions")`); values stay as text |
 | `data.vafs` | The site's read counts for every variant |
 | `data.measurements` | MRD, lab and cytometry values, as published |
 

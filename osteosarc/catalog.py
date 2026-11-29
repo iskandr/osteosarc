@@ -54,6 +54,7 @@ TABLE_SOURCES = {
     "vaf_columns": (SNAPSHOT_SOURCES["vaf_columns"], "tsv"),
     "snv_top": (SITE + "oncoanalyser/tables/snv_top.tsv", "tsv"),
     "dna_fusions": (SITE + "fusions/tables/prioritized.tsv", "tsv"),
+    "lr_fusions": (SITE + "ctat_lr_fusion/tables/lr_fusions.tsv", "tsv"),
     "rna_fusions": (SITE + "ctat_lr_fusion/tables/lr_fusions_concordance.tsv", "tsv"),
 }
 

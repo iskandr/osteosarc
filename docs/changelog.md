@@ -5,6 +5,28 @@ your version with `osteosarc --version`. Pin both the package version and your
 snapshot (by name or download date) for reproducible analyses. Full release notes are on
 [GitHub](https://github.com/iskandr/osteosarc/releases).
 
+## 0.15.13
+
+- Reconcile CTAT-LR-FUSION `T3_ont` provenance and comparison availability
+  ([#115](https://github.com/iskandr/osteosarc/issues/115)): add
+  `Dataset.table()`, `Dataset.fusion_provenance()`, `Dataset.rna_fusions()`,
+  `osteosarc.fusions`, the `osteosarc fusions` CLI command, `TABLE_SOURCES["lr_fusions"]`,
+  and the `ctat-lr-fusion-t3-metadata` curation flag. Keeps collection site (`MSKCC` /
+  `2025-04-17`) distinct from ONT processing provider (`UCSF` / `2025-04`), preserves
+  raw concordance table values, retains all T3 calls for longitudinal analysis, and
+  distinguishes unavailable comparisons from completed no-match results (and
+  `no_filtered_call` from measured zero expression).
+- Add snapshot-pinned VCF variant-source inventory and reviewed matched-normal
+  sample-column relationships ([#120](https://github.com/iskandr/osteosarc/issues/120)):
+  add `osteosarc.variant_sources`, packaged `osteosarc/data/variant-source-assignments.json`
+  covering the reviewed exact normal sample-column identities and non-independent
+  normal draw/library reuse groups (BostonGene 2023-01-27 draw reuse, UCLA 2024-06-06
+  normal library reprocessing, Personalis 2024-06-11 normal), `Dataset.variant_sources()`,
+  and the `osteosarc variant-sources` CLI command. Preserves unresolved sample columns
+  and source assertions rather than inferring assignments from capitalization or
+  `_Normal_DNA`, and models somatic VCFs with normal columns, gVCFs, annotated copies,
+  and exact processing copies.
+
 ## Unreleased
 
 - Move five unnavigated internal design/spec notes (`alignment-inventory-time-spec.md`,

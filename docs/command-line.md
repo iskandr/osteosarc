@@ -8,6 +8,8 @@ Browse:
   samples [SAMPLE]   Tumor, organoid and blood samples; one sample's files and how to get them
   files              Files in the S3 bucket: an overview, or a list with --kind, --sample or --prefix
   variants [ID]      The variant catalogue, with alleles, vaccines and read counts
+  fusions            Long-read RNA fusion calls, sample provenance, and comparison availability
+  variant-sources    VCF/BCF variant sources, exact sample columns, and normal relationships
   vaccines           Vaccine targets and ELISPOT results
   timeline           Treatments, procedures, scans and MRD over time (--around DATE for one week)
   corrections [ID]   Known problems in the website's data, and the fixes applied
@@ -88,6 +90,15 @@ osteosarc corrections
 - **variants** lists the variants on the site with their alleles, protein changes,
   vaccines and the pipelines that found them. With an ID, it shows one variant with
   its read counts.
+- **fusions** shows reconciled CTAT-LR-FUSION sample provenance (`T1_ont`, `T2_ont`,
+  `T3_ont`), T3 input availability, and long-read fusion calls with explicit
+  comparison availability (distinguishing unavailable T3 comparisons from completed
+  no-match results; pass `--table PATH` to inspect a local concordance TSV offline,
+  or `--provenance-only` for sample reconciliation without loading call rows).
+- **variant-sources** lists snapshot-pinned VCF/BCF files with reviewed exact
+  sample-column assignments, biological normal groups, callers, reference-confidence
+  scope (`gvcf` vs `variant_only`), and processing/annotation/duplicate relationships
+  (`--normal-only`, `--unresolved-only`, `--inventory PATH`).
 - **vaccines** lists the vaccine targets and their ELISPOT results.
 - **timeline** charts treatments, procedures, scans and MRD results by month;
   `--around DATE` lists everything within a week of a date, and `--list` every event.
