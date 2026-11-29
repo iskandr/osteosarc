@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "source_issue": "https://github.com/iskandr/osteosarc/issues/120",
+  "reference_snapshot_id": "2f1ad541f104b680ba0ee0652603216bc40c16b1486ab837a79dd4944d640084",
+  "inventory_scope": "reviewed_sample_columns_and_normal_groups",
+  "notes": "Reviewed exact VCF sample-column-to-specimen assignments and non-independent normal draw/library relationships grounded in the specimen registry and osteosarc#120. Unlisted sample columns remain explicitly unresolved; never derive assignments from capitalization or filename/column substrings such as _Normal_DNA. Complete file-level header inspection of all 357 VCF products in a live snapshot can be supplied via a snapshot-pinned reviewed inventory or inspected from local/cached VCF headers.",
+  "biological_normal_groups": {
+    "bostongene-2023-01-27-draw": {
+      "specimen_id": "T0_blood",
+      "draw_date": "2023-01-27",
+      "provider": "BostonGene",
+      "assay": "wes",
+      "tissue": "blood",
+      "relationship_type": "redelivered_normal_draw",
+      "independent_evidence": false,
+      "interpretation": "BostonGene's 2024 normal delivery (BG009368 / ss_normal_bg24) reuses the 2023-01-27 blood draw (BG003082 / ss_normal_bg22). Products referencing these sample columns are not independent normal specimens.",
+      "evidence": [
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv",
+        "https://github.com/iskandr/osteosarc/issues/120"
+      ]
+    },
+    "ucla-2024-06-06-normal-library": {
+      "specimen_id": "T1_blood",
+      "draw_date": "2024-06-06",
+      "provider": "UCLA",
+      "assay": "wgs",
+      "tissue": "blood",
+      "relationship_type": "reprocessed_normal_library",
+      "independent_evidence": false,
+      "interpretation": "UCLA's paired T1, T2, and T1-organoid DRAGEN and oncoanalyser analyses reprocess the same 2024-06-06 WGS normal library. They are not independent normal specimens.",
+      "evidence": [
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv",
+        "https://github.com/iskandr/osteosarc/issues/120"
+      ]
+    },
+    "personalis-2024-06-11-normal-library": {
+      "specimen_id": "blood_2024-06-11",
+      "draw_date": "2024-06-11",
+      "provider": "Personalis",
+      "assay": "wgs",
+      "tissue": "blood",
+      "relationship_type": "reprocessed_normal_library",
+      "independent_evidence": false,
+      "interpretation": "Matched germline normal drawn 2024-06-11 for Personalis analyses of the T0 tumor; draw site not documented. Reprocessed outputs across pipelines share this underlying normal draw.",
+      "evidence": [
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv",
+        "https://github.com/iskandr/osteosarc/issues/120"
+      ]
+    }
+  },
+  "sample_columns": {
+    "SG.WES.BG.2022_SG_WES_BG_2022_Normal_DNA": {
+      "specimen_id": "T0_blood",
+      "library_id": "bostongene-2022-wes-normal",
+      "biological_normal_group": "bostongene-2023-01-27-draw",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "BostonGene",
+      "assay": "wes",
+      "relationship_to_group": "redelivered_normal_draw",
+      "notes": "BostonGene WES normal DNA column (2023-01-27 blood draw; filed under T0_blood).",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "ss_normal_bg22": {
+      "specimen_id": "T0_blood",
+      "library_id": "bostongene-2022-wes-normal",
+      "biological_normal_group": "bostongene-2023-01-27-draw",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "BostonGene",
+      "assay": "wes",
+      "relationship_to_group": "redelivered_normal_draw",
+      "notes": "Sarek 2022 processing of the BostonGene 2023-01-27 WES blood normal.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "ss_normal_bg24": {
+      "specimen_id": "T0_blood",
+      "library_id": "bostongene-2024-redelivered-wes-normal",
+      "biological_normal_group": "bostongene-2023-01-27-draw",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "BostonGene",
+      "assay": "wes",
+      "relationship_to_group": "redelivered_normal_draw",
+      "notes": "Sarek 2024 processing of BostonGene's BG009368 normal re-delivery; reuses the 2023-01-27 draw and is not an independent normal specimen.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "SG.WGS_SG.WGS.UCLA.2024.06.06.normal": {
+      "specimen_id": "T1_blood",
+      "library_id": "ucla-2024-06-06-wgs-normal",
+      "biological_normal_group": "ucla-2024-06-06-normal-library",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "UCLA",
+      "assay": "wgs",
+      "relationship_to_group": "reprocessed_normal_library",
+      "notes": "UCLA WGS normal drawn 2024-06-06.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "normal-ucla": {
+      "specimen_id": "T1_blood",
+      "library_id": "ucla-2024-06-06-wgs-normal",
+      "biological_normal_group": "ucla-2024-06-06-normal-library",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "UCLA",
+      "assay": "wgs",
+      "relationship_to_group": "reprocessed_normal_library",
+      "notes": "DRAGEN normal sample column reprocessing the UCLA 2024-06-06 WGS normal library across T1, T2, and T1-organoid pairs.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "IPISRC044_normal_ucla": {
+      "specimen_id": "T1_blood",
+      "library_id": "ucla-2024-06-06-wgs-normal",
+      "biological_normal_group": "ucla-2024-06-06-normal-library",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "UCLA",
+      "assay": "wgs",
+      "relationship_to_group": "reprocessed_normal_library",
+      "notes": "oncoanalyser normal sample column reprocessing the UCLA 2024-06-06 WGS normal library across T1, T2, and T1-organoid pairs.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "SG.WGS.01_NP_WGS_Normal_DNA": {
+      "specimen_id": "blood_2024-06-11",
+      "library_id": "personalis-2024-06-11-wgs-normal",
+      "biological_normal_group": "personalis-2024-06-11-normal-library",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "Personalis",
+      "assay": "wgs",
+      "relationship_to_group": "reprocessed_normal_library",
+      "notes": "Personalis NeXT Personal WGS normal DNA drawn 2024-06-11.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    },
+    "normal-personalis": {
+      "specimen_id": "blood_2024-06-11",
+      "library_id": "personalis-2024-06-11-wgs-normal",
+      "biological_normal_group": "personalis-2024-06-11-normal-library",
+      "tissue": "blood",
+      "role_in_vcf": "normal",
+      "provider": "Personalis",
+      "assay": "wgs",
+      "relationship_to_group": "reprocessed_normal_library",
+      "notes": "DRAGEN normal sample column for the Personalis 2024-06-11 WGS germline normal.",
+      "evidence": [
+        "https://github.com/iskandr/osteosarc/issues/120",
+        "https://gitlab.com/slowkow/osteosarc.com/-/raw/main/scripts/data/samples-consolidated.tsv"
+      ]
+    }
+  },
+  "reviewed_files": {}
+}

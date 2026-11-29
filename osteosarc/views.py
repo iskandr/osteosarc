@@ -536,3 +536,108 @@ def summary_view(data):
     statuses = Counter(r["status"] for r in data.corrections)
     lines.append("corrections: " + ", ".join(f"{n} {s}" for s, n in statuses.most_common()))
     return "\n".join(lines)
+
+
+def fusions_provenance_view(provenance, *, width=None):
+    rows = []
+    for name, prov in provenance.items():
+        sr = prov.comparison_availability.get("short_read_rna")
+        dna = prov.comparison_availability.get("dna_sv_pair") or prov.comparison_availability.get("matched_dna")
+        rows.append(dict(
+            sample=name,
+            specimen=prov.specimen_id or "",
+            collection=f"{prov.collection_site or ''} {prov.collection_date or ''}".strip(),
+            library=f"{prov.processing_provider or ''} {prov.library_date or ''}".strip(),
+            calling=prov.long_read_calling_status,
+            metadata=prov.sample_metadata_status,
+            linkage=prov.library_to_specimen_linkage,
+            short_read=sr.status if sr else "unknown",
+            matched_dna=dna.status if dna else "unknown",
+        ))
+    lines = [
+        f"CTAT-LR-FUSION sample provenance ({len(rows)} samples)",
+        table(rows, ("sample", "specimen", "collection", "library", "calling", "metadata",
+                     "linkage", "short_read", "matched_dna"), width=width),
+    ]
+    inconsistencies = [d for p in provenance.values() for d in p.inconsistencies]
+    if inconsistencies:
+        lines.append("")
+        lines.append("Diagnostics:")
+        for diag in inconsistencies:
+            lines.append("  - " + prose(diag["message"], width=width))
+    return "\n".join(lines)
+
+
+def _comparison_summary_text(call, modality):
+    items = [c for c in call.comparisons.values() if c.modality == modality]
+    if not items:
+        return ""
+    if all(c.availability == "unavailable" for c in items):
+        return "unavailable"
+    if all(c.availability == "not_run" for c in items):
+        return "not_run"
+    if any(c.outcome == "matched" for c in items):
+        return "matched"
+    if any(c.outcome == "no_match" for c in items):
+        return "no_match"
+    return items[0].outcome
+
+
+def fusions_view(report, *, width=None, limit=50):
+    lines = [fusions_provenance_view(report.samples, width=width)]
+    if not report.calls:
+        lines += ["", "(no matching fusion calls)"]
+        return "\n".join(lines)
+    rows = []
+    for call in report.calls:
+        rows.append(dict(
+            sample=call.sample,
+            fusion=call.fusion_name,
+            num_lr="" if call.num_lr is None else str(call.num_lr),
+            calling=call.long_read_calling_status,
+            metadata=call.sample_metadata_status,
+            short_read=_comparison_summary_text(call, "short_read_rna"),
+            matched_dna=_comparison_summary_text(call, "matched_dna"),
+        ))
+    lines += [
+        "",
+        f"Fusion calls ({len(report.calls)}):",
+        table(rows, ("sample", "fusion", "num_lr", "calling", "metadata", "short_read", "matched_dna"),
+              width=width, limit=limit),
+    ]
+    return "\n".join(lines)
+
+
+def variant_sources_view(inventory, *, width=None, limit=50):
+    cov = inventory.coverage()
+    lines = [
+        f"Variant sources ({cov['total_variant_files']} files, "
+        f"snapshot {inventory.snapshot_id[:12]}, scope: {inventory.inventory_scope})",
+    ]
+    if cov["biological_normal_groups"]:
+        lines.append("Biological normal groups: " + ", ".join(cov["biological_normal_groups"]))
+    if not len(inventory):
+        lines += ["", "(no matching variant sources)"]
+        return "\n".join(lines)
+    rows = []
+    for rec in inventory:
+        specimens = tuple(dict.fromkeys(
+            s.specimen_id or f"unresolved:{s.column_name}" for s in rec.samples
+        ))
+        groups = rec.biological_normal_groups
+        rels = tuple(dict.fromkeys(r.relationship_type for r in rec.relationships))
+        rows.append(dict(
+            caller=rec.caller or "unknown",
+            scope=rec.reference_confidence_scope,
+            samples=", ".join(rec.sample_columns) or f"({rec.header_status})",
+            specimens=", ".join(specimens),
+            normal_groups=", ".join(groups),
+            relationships=", ".join(rels),
+            key=rec.key,
+        ))
+    lines += [
+        "",
+        table(rows, ("caller", "scope", "samples", "specimens", "normal_groups", "relationships", "key"),
+              width=width, limit=limit, fixed=("key",), drop_empty=True),
+    ]
+    return "\n".join(lines)

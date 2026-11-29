@@ -117,3 +117,21 @@ The bucket's VCFs are ordinary files: find them with
 open it with pysam. For Varcode variants, see
 [OpenVax libraries](openvax.md#varcode). To parse the site's variant files yourself,
 use `osteosarc.parsing.parse_variants`.
+
+For matched-normal inventories, `data.variant_sources()` returns a snapshot-pinned
+`VariantSourceInventory` joining stable file IDs and exact VCF `#CHROM` sample
+columns to reviewed specimen/library IDs, biological normal groups (such as
+BostonGene's reused 2023-01-27 draw and UCLA's reprocessed 2024-06-06 WGS normal
+library), callers, reference-confidence scope (`gvcf` vs `variant_only`), and
+processing/annotation/duplicate relationships. Unreviewed sample columns stay
+explicitly `unresolved` rather than being inferred from capitalization or substrings
+like `_Normal_DNA`.
+
+For long-read RNA fusions, `data.table("rna_fusions")` preserves the raw
+`lr_fusions_concordance.tsv` values verbatim, while `data.fusion_provenance()` and
+`data.rna_fusions()` reconcile `T3_ont` provenance (keeping clinical collection site
+`MSKCC` / `2025-04-17` distinct from ONT processing provider `UCSF` / `2025-04`, and
+exposing the CTAT page's `"UCLA — pending mapping"` inconsistency) and distinguish
+unavailable T3 short-read/DNA comparisons (`availability="unavailable"`,
+`matched=None`) from completed negative comparisons (`availability="available"`,
+`outcome="no_match"`, `matched=False`).

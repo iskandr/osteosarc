@@ -987,6 +987,21 @@ CORRECTIONS = (
         evidence=(_SITE_REPO + "scripts/variants/source_data/SS%20neoantigen%20_%20mutations%20-%20Mutations.tsv",
                   _BUCKET + "vendor/natera/manifest.tsv"),
         verified="2026-09-18"),
+    Correction(
+        "ctat-lr-fusion-t3-metadata",
+        "The CTAT-LR-FUSION page reports 24 filtered T3 ONT fusion calls (62.4M long reads) but "
+        "labels T3_ont 'UCLA — pending mapping' with no date. Clinical T3_tumor is the "
+        "2025-04-17 MSKCC Th4-Th5 resection, while preserved BAM metadata labels the ONT "
+        "processing library UCSF / 2025-04 (library-to-specimen linkage remains unresolved; do "
+        "not assign 2025-04-17 directly to the library). There is no T3 bulk short-read RNA "
+        "(Isofox) or matched T3 DNA (LINX/PURPLE) oncoanalyser counterpart, so exported False "
+        "concordance booleans for T3_ont are unavailable comparisons, not biological negatives.",
+        (Change("specimens", {"sample_id": "T3_tumor"}),),
+        evidence=("https://osteosarc.com/ctat_lr_fusion/",
+                  "https://osteosarc.com/ctat_lr_fusion/tables/lr_fusions_concordance.tsv",
+                  "https://osteosarc.com/ctat_lr_fusion/tables/lr_fusions.tsv",
+                  "https://osteosarc.com/scrnaseq/"),
+        verified="2026-10-08"),
 )
 
 

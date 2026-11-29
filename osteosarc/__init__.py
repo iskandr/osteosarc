@@ -55,6 +55,15 @@ _MODULE_EXPORTS = {
         "load_panel",
         "validate_recipe",
     ),
+    ".fusions": (
+        "ComparisonAssessment",
+        "ComparisonAvailability",
+        "FusionCallRecord",
+        "FusionConcordanceReport",
+        "FusionSampleProvenance",
+        "fusion_sample_provenance",
+        "interpret_rna_fusions",
+    ),
     ".models": (
         "File",
         "Files",
@@ -89,6 +98,17 @@ _MODULE_EXPORTS = {
         "Event",
         "Timeline",
     ),
+    ".variant_sources": (
+        "ProcessingRelationship",
+        "VariantSourceInventory",
+        "VariantSourceRecord",
+        "VcfHeaderSummary",
+        "VcfSampleAssignment",
+        "build_variant_source_inventory",
+        "load_reviewed_assignments",
+        "load_variant_source_inventory",
+        "parse_vcf_header",
+    ),
 }
 
 _EXPORT_TO_MODULE = {
@@ -104,6 +124,14 @@ __all__ = [
     # Browsing and downloading
     "Dataset", "Sample", "Samples", "File", "Files", "Variant", "Variants", "Event", "Timeline", "Table", "Region",
     "Cache",
+    # Fusions and variant-source provenance
+    "FusionSampleProvenance", "FusionCallRecord", "FusionConcordanceReport",
+    "ComparisonAvailability", "ComparisonAssessment",
+    "fusion_sample_provenance", "interpret_rna_fusions",
+    "VariantSourceInventory", "VariantSourceRecord", "VcfSampleAssignment",
+    "ProcessingRelationship", "VcfHeaderSummary",
+    "parse_vcf_header", "build_variant_source_inventory",
+    "load_reviewed_assignments", "load_variant_source_inventory",
     # Reads and test data
     "extract_reads", "ReadFilter", "ReadSubset", "RecoveryPolicy",
     "bundle_file", "fetch_bundle", "list_bundle", "export_bundle", "check_fixtures", "verify_bundle",

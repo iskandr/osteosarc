@@ -31,6 +31,8 @@ COMMANDS = (
         ("samples [SAMPLE]", "Tumor, organoid and blood samples; one sample's files and how to get them"),
         ("files", "Files in the S3 bucket: an overview, or a list by --kind, --sample or --prefix"),
         ("variants [ID]", "The variant catalogue, with alleles, vaccines and read counts"),
+        ("fusions", "Long-read RNA fusion calls, sample provenance, and comparison availability"),
+        ("variant-sources", "VCF/BCF variant sources, exact sample columns, and normal relationships"),
         ("vaccines", "Vaccine targets and ELISPOT results"),
         ("timeline", "Treatments, procedures, scans and MRD over time (--around DATE for one week)"),
         ("corrections [ID]", "Known problems in the website's data, and the fixes applied"))),
@@ -154,6 +156,36 @@ def parser():
     corrections.add_argument("--strict", action="store_true",
                              help="Exit 1 if a correction is stale or the data uses unknown labels")
     corrections.add_argument("--json", action="store_true", help="Correction reports as JSON")
+
+    fusions = command("fusions", epilog="examples:\n  osteosarc fusions --provenance-only\n"
+                                        "  osteosarc fusions --sample T3_ont --json\n"
+                                        "  osteosarc fusions --table lr_fusions_concordance.tsv --json")
+    fusions.add_argument("--sample", help="CTAT-LR-FUSION sample label, such as T1_ont, T2_ont or T3_ont")
+    fusions.add_argument("--timepoint", help="T1, T2 or T3")
+    fusions.add_argument("--fusion", help="Exact fusion name, such as PTMA--CXCR4")
+    fusions.add_argument("--table", metavar="PATH", help="Local concordance TSV to interpret offline")
+    fusions.add_argument("--provenance-only", action="store_true",
+                         help="Show reconciled sample provenance and comparison availability without loading call rows")
+    fusions.add_argument("--limit", type=int, default=50, help="Call rows to show in text view (default 50)")
+    fusions.add_argument("--json", action="store_true", help="Structured fusion report as JSON")
+
+    variant_sources = command("variant-sources", epilog="examples:\n  osteosarc variant-sources --normal-only\n"
+                                                        "  osteosarc variant-sources --specimen T0_blood --json\n"
+                                                        "  osteosarc variant-sources --inventory reviewed.json --json")
+    variant_sources.add_argument("--specimen", help="Specimen ID, such as T0_blood, T1_blood or blood_2024-06-11")
+    variant_sources.add_argument("--normal-group", help="Biological normal group ID, such as bostongene-2023-01-27-draw")
+    variant_sources.add_argument("--sample-column", help="Exact case-sensitive VCF #CHROM sample column name")
+    variant_sources.add_argument("--caller", help="Variant caller, such as strelka, mutect2, dragen or sage")
+    variant_sources.add_argument("--scope", choices=("gvcf", "variant_only", "unknown"),
+                                 help="Reference-confidence scope")
+    variant_sources.add_argument("--normal-only", action="store_true",
+                                 help="Only variant sources carrying at least one resolved normal sample column")
+    variant_sources.add_argument("--unresolved-only", action="store_true",
+                                 help="Only variant sources with unresolved VCF sample columns")
+    variant_sources.add_argument("--inventory", metavar="PATH",
+                                 help="Snapshot-pinned reviewed variant-source inventory JSON file")
+    variant_sources.add_argument("--limit", type=int, default=50, help="Rows to show in text view (default 50)")
+    variant_sources.add_argument("--json", action="store_true", help="Snapshot-pinned inventory as JSON")
 
     download = command("download", epilog="examples:\n  osteosarc download "
                        "rna-seq/reprocessed/BG003082/BG003082.Aligned.sortedByCoord.out.md.bam --to .\n"
@@ -482,6 +514,81 @@ def browse(args, dataset):
             # Asking for a lane or text shows it even when it's one the chart leaves out.
             print(events.render(width=args.width, since=args.since, until=args.until,
                                 everything=args.all or bool(args.lane or args.contains)))
+        return 0
+    if args.command == "fusions":
+        if args.limit < 0:
+            raise ValueError("--limit must be nonnegative")
+        if args.provenance_only:
+            prov = dataset.fusion_provenance()
+            if args.sample is not None:
+                prov = {k: v for k, v in prov.items() if k == args.sample}
+            if args.timepoint is not None:
+                prov = {k: v for k, v in prov.items() if v.timepoint == args.timepoint}
+            if args.json:
+                print_json(dict(
+                    schema_version=1,
+                    snapshot_id=dataset.id,
+                    calls_loaded=False,
+                    samples={k: asdict(v) for k, v in prov.items()},
+                    diagnostics=[d for v in prov.values() for d in v.inconsistencies],
+                ))
+            else:
+                print(views.fusions_provenance_view(prov))
+            return 0
+        if args.table is None and dataset.local_path("rna_fusions") is None:
+            prov = dataset.fusion_provenance()
+            if args.sample is not None:
+                prov = {k: v for k, v in prov.items() if k == args.sample}
+            if args.timepoint is not None:
+                prov = {k: v for k, v in prov.items() if v.timepoint == args.timepoint}
+            if args.json:
+                print_json(dict(
+                    schema_version=1,
+                    snapshot_id=dataset.id,
+                    calls_loaded=False,
+                    note="Concordance table not cached locally; run `osteosarc download rna_fusions` or pass --table PATH.",
+                    samples={k: asdict(v) for k, v in prov.items()},
+                    diagnostics=[d for v in prov.values() for d in v.inconsistencies],
+                ))
+            else:
+                print(views.fusions_provenance_view(prov))
+                print("\nConcordance table not cached locally; run `osteosarc download rna_fusions` or pass --table PATH.")
+            return 0
+        report = dataset.rna_fusions(
+            sample=args.sample, timepoint=args.timepoint, fusion=args.fusion, table=args.table,
+        )
+        if args.json:
+            print_json(report.to_dict())
+        else:
+            print(views.fusions_view(report, limit=args.limit))
+        return 0
+    if args.command == "variant-sources":
+        if args.limit < 0:
+            raise ValueError("--limit must be nonnegative")
+        inventory = dataset.variant_sources(reviewed_inventory=args.inventory)
+        if args.normal_only:
+            inventory = inventory.normal_evidence_sources(
+                specimen=args.specimen,
+                biological_normal_group=args.normal_group,
+                caller=args.caller,
+                reference_confidence_scope=args.scope,
+            )
+            if args.sample_column is not None:
+                inventory = inventory.select(sample_column=args.sample_column)
+        else:
+            inventory = inventory.select(
+                specimen=args.specimen,
+                biological_normal_group=args.normal_group,
+                sample_column=args.sample_column,
+                caller=args.caller,
+                reference_confidence_scope=args.scope,
+            )
+        if args.unresolved_only:
+            inventory = inventory.select(assignment_status="unresolved")
+        if args.json:
+            print_json(inventory.to_dict())
+        else:
+            print(views.variant_sources_view(inventory, limit=args.limit))
         return 0
     rows = list(dataset.corrections)
     if args.id:

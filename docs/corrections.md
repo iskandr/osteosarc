@@ -1,6 +1,6 @@
 # Corrections
 
-Osteosarc fixes 35 known problems in the website's data, by default. Each time a
+Osteosarc fixes 36 known problems in the website's data, by default. Each time a
 snapshot is opened, every fix is checked against the data. You can see what changed,
 turn the fixes off, or add your own.
 
@@ -155,6 +155,7 @@ cleared rather than read as zero.
 | specimen-T1-site | edit | T1 was a UCLA biopsy, not a UCSF resection; it spans two UCLA biopsies, on 2024-06-06 and 2024-06-11. |
 | specimen-T2-date-site | edit | T2 was a UCLA biopsy on 2025-01-28, not UCSF on 2025-01-06. |
 | specimen-T3-site | edit | T3 was an MSKCC resection, not a UCSF biopsy. |
+| ctat-lr-fusion-t3-metadata | flag | The CTAT-LR-FUSION page labels T3_ont "UCLA — pending mapping" with no date even though long-read calling is complete (24 calls / 62.4M reads); T3_tumor is the 2025-04-17 MSKCC resection, the ONT library is UCSF / 2025-04 with unresolved library-to-specimen linkage, and there is no T3 oncoanalyser counterpart so exported False concordance booleans are unavailable comparisons rather than negatives. |
 | pbmc-capture-dates | flag | Four blood samples are dated by cell capture; the blood was drawn two to four days earlier. |
 | events-duplicate-rows | flag | SQ3370 and Trabectedin each appear twice. |
 | tempus-timepoint | flag | The timeline dates the Tempus tests to T0 (2022), consistent with the data and the reviewed 2026-10-05 tumor-file labels. Historical file labels say T1 (2024-06). |

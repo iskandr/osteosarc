@@ -943,6 +943,73 @@ class Dataset:
         return parse_file(self.download(file), format=file.format,
                           source=dict(url=file.url, snapshot_id=self.id))
 
+    def table(self, name):
+        """Parse one of the site's published tables (e.g. 'rna_fusions', 'snv_top'), preserving raw values."""
+        if name not in TABLE_SOURCES:
+            raise KeyError(f"Unknown site table {name!r}; choose from: {', '.join(sorted(TABLE_SOURCES))}")
+        return self.parse(name)
+
+    def fusion_provenance(self):
+        """Reconciled CTAT-LR-FUSION sample provenance, input inventory, and comparison availability."""
+        from .fusions import fusion_sample_provenance
+        return fusion_sample_provenance(self)
+
+    def rna_fusions(self, *, sample=None, timepoint=None, fusion=None, table=None,
+                    earlier_dna_corroboration=None):
+        """Reconciled long-read RNA fusions with explicit calling, metadata, and comparison states.
+
+        Preserves every raw column/value in ``call.raw`` and retains all T3 calls
+        for longitudinal analysis while distinguishing unavailable comparisons from
+        completed negative comparisons. Pass ``table`` (a Table, row sequence, or
+        local TSV path) for offline interpretation of a custom or cached table.
+        """
+        from .fusions import interpret_rna_fusions
+        if table is None:
+            raw_table = self.table("rna_fusions")
+        elif isinstance(table, (str, Path)):
+            raw_table = parse_file(Path(table), format="tsv",
+                                   source={"path": str(table), "snapshot_id": self.id})
+        else:
+            raw_table = table
+        report = interpret_rna_fusions(
+            raw_table, dataset=self, earlier_dna_corroboration=earlier_dna_corroboration,
+        )
+        if sample is not None or timepoint is not None or fusion is not None:
+            return report.select(sample=sample, timepoint=timepoint, fusion=fusion)
+        return report
+
+    def variant_sources(self, *, headers=None, content_digests=None, reviewed_inventory=None,
+                        assignments=None, read_local_headers=True):
+        """Snapshot-pinned VCF/BCF variant-source inventory with reviewed normal-sample relationships.
+
+        Joins stable file IDs and exact VCF ``#CHROM`` sample columns to reviewed
+        specimen/library IDs, biological normal groups, caller, reference-confidence
+        scope, and processing/annotation/duplicate relationships. Never downloads
+        alignment or remote VCF files; reads headers from locally cached VCFs when
+        ``read_local_headers=True`` and merges any explicitly supplied ``headers`` or
+        snapshot-pinned ``reviewed_inventory``.
+        """
+        from .variant_sources import build_variant_source_inventory, load_variant_source_inventory
+        if isinstance(reviewed_inventory, (str, Path)):
+            reviewed_inventory = load_variant_source_inventory(reviewed_inventory)
+        variant_files = self.files.select(kind="variants")
+        local_paths = {}
+        if read_local_headers:
+            for file in variant_files:
+                local = self.local_path(file)
+                if local is not None:
+                    local_paths[file.id] = local
+        return build_variant_source_inventory(
+            variant_files,
+            snapshot_id=self.id,
+            snapshot_name=self.name,
+            headers=headers,
+            content_digests=content_digests,
+            reviewed_inventory=reviewed_inventory,
+            assignments=assignments,
+            local_paths=local_paths,
+        )
+
     def inspect_alignment(self, file, **kwargs):
         """Cache the alignment header to inspect assembly before choosing regions."""
         from .reads import inspect_alignment

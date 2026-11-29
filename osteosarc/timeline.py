@@ -163,11 +163,11 @@ class Timeline(Collection):
             notes = f"(corrections: {', '.join(e.corrections)})" if e.corrections else ""
             room = max(20, width - len(indent))
             parts = textwrap.wrap(label, room, break_on_hyphens=False, break_long_words=False) or [""]
-            if notes:  # kept whole: on the label's last line if it fits, else a line of its own
+            if notes:  # on the label's last line if it fits, else wrapped under it without splitting IDs
                 if len(parts[-1]) + 2 + len(notes) <= room:
                     parts[-1] = f"{parts[-1]}  {notes}".strip()
                 else:
-                    parts.append(notes)
+                    parts.extend(textwrap.wrap(notes, room, break_on_hyphens=False, break_long_words=False))
             lines.append((f"{when:<23} {e.lane:<{lanes}}  " + f"\n{indent}".join(parts)).rstrip())
         return Text("\n".join(lines))
 
