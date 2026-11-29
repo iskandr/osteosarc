@@ -63,6 +63,7 @@ _MODULE_EXPORTS = {
         "FusionSampleProvenance",
         "fusion_sample_provenance",
         "interpret_rna_fusions",
+        "load_fusion_provenance_data",
     ),
     ".models": (
         "File",
@@ -108,6 +109,8 @@ _MODULE_EXPORTS = {
         "load_reviewed_assignments",
         "load_variant_source_inventory",
         "parse_vcf_header",
+        "read_vcf_header_lines",
+        "scan_vcf_sources",
     ),
 }
 
@@ -127,10 +130,11 @@ __all__ = [
     # Fusions and variant-source provenance
     "FusionSampleProvenance", "FusionCallRecord", "FusionConcordanceReport",
     "ComparisonAvailability", "ComparisonAssessment",
-    "fusion_sample_provenance", "interpret_rna_fusions",
+    "fusion_sample_provenance", "interpret_rna_fusions", "load_fusion_provenance_data",
     "VariantSourceInventory", "VariantSourceRecord", "VcfSampleAssignment",
     "ProcessingRelationship", "VcfHeaderSummary",
-    "parse_vcf_header", "build_variant_source_inventory",
+    "read_vcf_header_lines", "parse_vcf_header",
+    "build_variant_source_inventory", "scan_vcf_sources",
     "load_reviewed_assignments", "load_variant_source_inventory",
     # Reads and test data
     "extract_reads", "ReadFilter", "ReadSubset", "RecoveryPolicy",

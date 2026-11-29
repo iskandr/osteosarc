@@ -949,19 +949,22 @@ class Dataset:
             raise KeyError(f"Unknown site table {name!r}; choose from: {', '.join(sorted(TABLE_SOURCES))}")
         return self.parse(name)
 
-    def fusion_provenance(self):
-        """Reconciled CTAT-LR-FUSION sample provenance, input inventory, and comparison availability."""
+    def fusion_provenance(self, *, provenance_data=None, sample_specs=None):
+        """Reconciled long-read RNA fusion sample provenance, input inventory, and comparison availability."""
         from .fusions import fusion_sample_provenance
-        return fusion_sample_provenance(self)
+        return fusion_sample_provenance(
+            self, provenance_data=provenance_data, sample_specs=sample_specs,
+        )
 
     def rna_fusions(self, *, sample=None, timepoint=None, fusion=None, table=None,
-                    earlier_dna_corroboration=None):
+                    earlier_dna_corroboration=None, provenance_data=None, sample_specs=None):
         """Reconciled long-read RNA fusions with explicit calling, metadata, and comparison states.
 
-        Preserves every raw column/value in ``call.raw`` and retains all T3 calls
+        Preserves every raw column/value in ``call.raw`` and retains all calls
         for longitudinal analysis while distinguishing unavailable comparisons from
         completed negative comparisons. Pass ``table`` (a Table, row sequence, or
-        local TSV path) for offline interpretation of a custom or cached table.
+        local TSV path) for offline interpretation of a custom or cached table,
+        and optional ``provenance_data`` or ``sample_specs`` for custom cohorts.
         """
         from .fusions import interpret_rna_fusions
         if table is None:
@@ -972,7 +975,11 @@ class Dataset:
         else:
             raw_table = table
         report = interpret_rna_fusions(
-            raw_table, dataset=self, earlier_dna_corroboration=earlier_dna_corroboration,
+            raw_table,
+            dataset=self,
+            provenance_data=provenance_data,
+            sample_specs=sample_specs,
+            earlier_dna_corroboration=earlier_dna_corroboration,
         )
         if sample is not None or timepoint is not None or fusion is not None:
             return report.select(sample=sample, timepoint=timepoint, fusion=fusion)

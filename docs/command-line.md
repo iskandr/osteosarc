@@ -98,7 +98,8 @@ osteosarc corrections
 - **variant-sources** lists snapshot-pinned VCF/BCF files with reviewed exact
   sample-column assignments, biological normal groups, callers, reference-confidence
   scope (`gvcf` vs `variant_only`), and processing/annotation/duplicate relationships
-  (`--normal-only`, `--unresolved-only`, `--inventory PATH`).
+  (`--normal-only`, `--unresolved-only`, `--inventory PATH`, `--scan PATH`,
+  `--compute-digests`, `--assignments PATH`, `--write-inventory PATH`).
 - **vaccines** lists the vaccine targets and their ELISPOT results.
 - **timeline** charts treatments, procedures, scans and MRD results by month;
   `--around DATE` lists everything within a week of a date, and `--list` every event.

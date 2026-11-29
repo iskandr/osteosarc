@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
 
 import pytest
@@ -13,13 +14,15 @@ from osteosarc import (
     IntegrityError,
     build_variant_source_inventory,
     load_reviewed_assignments,
+    load_variant_source_inventory,
     parse_vcf_header,
+    read_vcf_header_lines,
+    scan_vcf_sources,
 )
 from osteosarc.cache import stable_id
 from osteosarc.cli import main
 from osteosarc.models import SampleClaim
 from osteosarc.urls import BUCKET
-from osteosarc.variant_sources import read_vcf_header_lines
 
 
 def _vcf_file(key, *, claims=(), size=1024, modified=1780000000):
@@ -378,3 +381,143 @@ def test_dataset_and_cli_variant_sources_roundtrip(dataset, tmp_path, monkeypatc
     assert "Variant sources (3 files" in text
     assert "bostongene-2023-01-27-draw" in text
     assert "ucla-2024-06-06-normal-library" in text
+
+
+def test_read_vcf_header_lines_accepts_text_and_binary_streams():
+    content = _header("##source=Mutect2", samples=("PAT_N", "PAT_T")) + "chr1\t10\t.\tA\tT\t.\tPASS\t.\tGT\t0/0\t0/1\n"
+    text_stream = io.StringIO(content)
+    plain_bytes = io.BytesIO(content.encode("utf-8"))
+    gz_bytes = io.BytesIO(gzip.compress(content.encode("utf-8")))
+
+    for stream in (text_stream, plain_bytes, gz_bytes):
+        lines = read_vcf_header_lines(stream)
+        assert lines[-1].startswith("#CHROM\t")
+        assert not any(line.startswith("chr1") for line in lines)
+        assert parse_vcf_header(lines).sample_columns == ("PAT_N", "PAT_T")
+        assert not stream.closed
+
+
+def test_scan_vcf_sources_directory_and_cli_write_inventory_roundtrip(dataset, tmp_path, monkeypatch, capsys):
+    vcf_dir = tmp_path / "cohort_vcfs"
+    (vcf_dir / "run1").mkdir(parents=True)
+    (vcf_dir / "run2").mkdir(parents=True)
+    (vcf_dir / "archive").mkdir(parents=True)
+    (vcf_dir / "misc").mkdir(parents=True)
+
+    # 1. Companion gVCF + called VCF (gzipped) with sibling .tbi index.
+    gvcf_path = vcf_dir / "run1" / "pat01.hard-filtered.gvcf.gz"
+    with gzip.open(gvcf_path, "wt", encoding="utf-8") as h:
+        h.write(_header(
+            '##DRAGENCommandLine=<ID=dragen,CommandLineOptions="--emit-ref-confidence GVCF">',
+            "##ALT=<ID=NON_REF,Description=\"Non-ref\">",
+            samples=("PAT01_NORMAL",),
+        ) + "chr1\t1\t.\tA\t<NON_REF>\t.\t.\tEND=100\tGT\t0/0\n")
+    called_path = vcf_dir / "run1" / "pat01.hard-filtered.vcf.gz"
+    with gzip.open(called_path, "wt", encoding="utf-8") as h:
+        h.write(_header("##DRAGENCommandLine=<ID=dragen>", samples=("PAT01_NORMAL",))
+                + "chr1\t50\t.\tG\tA\t.\tPASS\t.\tGT\t0/1\n")
+    (vcf_dir / "run1" / "pat01.hard-filtered.vcf.gz.tbi").write_bytes(b"fake-tbi")
+
+    # 2. Plain somatic+normal VCF, VEP-annotated copy, and byte-identical processing copy.
+    somatic_text = (
+        _header(
+            "##GATKCommandLine.Mutect2=<ID=Mutect2>",
+            "##normal_sample=PAT01_NORMAL",
+            "##tumor_sample=PAT01_TUMOR",
+            samples=("PAT01_NORMAL", "PAT01_TUMOR"),
+        )
+        + "chr7\t55249071\t.\tC\tT\t.\tPASS\t.\tGT\t0/0\t0/1\n"
+    )
+    somatic_path = vcf_dir / "run2" / "pat01_somatic.vcf"
+    somatic_path.write_text(somatic_text, encoding="utf-8")
+    copy_path = vcf_dir / "archive" / "pat01_somatic_copy.vcf"
+    copy_path.write_text(somatic_text, encoding="utf-8")
+
+    ann_path = vcf_dir / "run2" / "pat01_somatic.vep.vcf.gz"
+    with gzip.open(ann_path, "wt", encoding="utf-8") as h:
+        h.write(_header(
+            "##GATKCommandLine.Mutect2=<ID=Mutect2>",
+            "##VEP=v112 --input_file pat01_somatic.vcf",
+            "##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Consequence\">",
+            "##normal_sample=PAT01_NORMAL",
+            "##tumor_sample=PAT01_TUMOR",
+            samples=("PAT01_NORMAL", "PAT01_TUMOR"),
+        ))
+    # Non-VCF file must be ignored.
+    (vcf_dir / "misc" / "README.txt").write_text("ignore me\n", encoding="utf-8")
+
+    # Standalone scan with NO assignments leaves every column explicitly unresolved.
+    unassigned = scan_vcf_sources(vcf_dir, compute_digests=True)
+    assert len(unassigned) == 5
+    assert unassigned["run1/pat01.hard-filtered.vcf.gz"].index_urls
+    assert unassigned["run1/pat01.hard-filtered.gvcf.gz"].reference_confidence_scope == "gvcf"
+    assert unassigned.coverage()["resolved_sample_columns"] == 0
+    assert unassigned.coverage()["unresolved_sample_columns"] == 8
+    assert any(r.relationship_type == "gvcf_to_called_vcf" for r in unassigned["run1/pat01.hard-filtered.gvcf.gz"].relationships)
+    assert any(r.relationship_type == "annotated_copy" for r in unassigned["run2/pat01_somatic.vep.vcf.gz"].relationships)
+    assert any(r.relationship_type == "processing_copy" for r in unassigned["archive/pat01_somatic_copy.vcf"].relationships)
+
+    # Custom cohort assignments resolve PAT01_NORMAL without touching Osteosarc's registry.
+    custom_assignments = {
+        "schema_version": 1,
+        "inventory_scope": "cohort_reviewed_normals",
+        "biological_normal_groups": {
+            "pat01-blood-2025": {
+                "specimen_id": "PAT01_blood",
+                "relationship_type": "reprocessed_normal_library",
+                "interpretation": "Single PAT01 germline draw shared across callers.",
+            },
+        },
+        "sample_columns": {
+            "PAT01_NORMAL": {
+                "specimen_id": "PAT01_blood",
+                "biological_normal_group": "pat01-blood-2025",
+                "tissue": "blood",
+                "role_in_vcf": "normal",
+            },
+        },
+    }
+    assignments_path = tmp_path / "cohort-assignments.json"
+    assignments_path.write_text(json.dumps(custom_assignments), encoding="utf-8")
+
+    # CLI --scan + --compute-digests + --assignments + --write-inventory works standalone (no snapshot!).
+    out_inv = tmp_path / "scanned-inventory.json"
+    empty_cache = str(tmp_path / "empty-cache")
+    assert main([
+        "--cache", empty_cache, "--offline", "variant-sources",
+        "--scan", str(vcf_dir),
+        "--compute-digests",
+        "--assignments", str(assignments_path),
+        "--write-inventory", str(out_inv),
+        "--json",
+    ]) == 0
+    cli_payload = json.loads(capsys.readouterr().out)
+    loaded = load_variant_source_inventory(out_inv)
+    assert loaded == cli_payload
+    assert loaded["coverage"]["total_variant_files"] == 5
+    assert loaded["coverage"]["normal_evidence_files"] == 5
+    assert loaded["coverage"]["biological_normal_groups"] == ["pat01-blood-2025"]
+    assert loaded["coverage"]["resolved_sample_columns"] == 5
+    assert loaded["coverage"]["unresolved_sample_columns"] == 3  # PAT01_TUMOR across 3 somatic VCFs
+
+    # Snapshot-pinned scan matches keys to Dataset.files and round-trips through Dataset.variant_sources().
+    mirror_file = _vcf_file("run1/pat01.hard-filtered.gvcf.gz")
+    augmented = Files([*dataset.files, mirror_file], source=dataset.files.source)
+    monkeypatch.setattr(dataset, "files", augmented)
+    monkeypatch.setattr("osteosarc.dataset.Dataset.open", lambda *a, **kw: dataset)
+
+    pinned_out = tmp_path / "pinned-inventory.json"
+    assert main([
+        "--cache", str(dataset.cache.root), "--offline", "variant-sources",
+        "--snapshot", "fixture",
+        "--scan", str(vcf_dir),
+        "--assignments", str(assignments_path),
+        "--write-inventory", str(pinned_out),
+    ]) == 0
+    capsys.readouterr()
+
+    roundtrip = dataset.variant_sources(reviewed_inventory=pinned_out, assignments=custom_assignments)
+    assert roundtrip.snapshot_id == dataset.id
+    assert roundtrip[mirror_file.id].header_status == "reviewed"
+    assert roundtrip[mirror_file.id].reference_confidence_scope == "gvcf"
+    assert roundtrip[mirror_file.id].samples[0].specimen_id == "PAT01_blood"

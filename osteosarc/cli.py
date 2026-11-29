@@ -169,9 +169,13 @@ def parser():
     fusions.add_argument("--limit", type=int, default=50, help="Call rows to show in text view (default 50)")
     fusions.add_argument("--json", action="store_true", help="Structured fusion report as JSON")
 
-    variant_sources = command("variant-sources", epilog="examples:\n  osteosarc variant-sources --normal-only\n"
-                                                        "  osteosarc variant-sources --specimen T0_blood --json\n"
-                                                        "  osteosarc variant-sources --inventory reviewed.json --json")
+    variant_sources = command(
+        "variant-sources",
+        epilog="examples:\n  osteosarc variant-sources --normal-only\n"
+               "  osteosarc variant-sources --specimen T0_blood --json\n"
+               "  osteosarc variant-sources --inventory reviewed.json --json\n"
+               "  osteosarc variant-sources --scan ./vcfs --compute-digests --write-inventory reviewed.json",
+    )
     variant_sources.add_argument("--specimen", help="Specimen ID, such as T0_blood, T1_blood or blood_2024-06-11")
     variant_sources.add_argument("--normal-group", help="Biological normal group ID, such as bostongene-2023-01-27-draw")
     variant_sources.add_argument("--sample-column", help="Exact case-sensitive VCF #CHROM sample column name")
@@ -184,6 +188,14 @@ def parser():
                                  help="Only variant sources with unresolved VCF sample columns")
     variant_sources.add_argument("--inventory", metavar="PATH",
                                  help="Snapshot-pinned reviewed variant-source inventory JSON file")
+    variant_sources.add_argument("--scan", action="append", default=[], metavar="PATH",
+                                 help="Local VCF/VCF.gz file or directory to scan (headers only); repeat for several")
+    variant_sources.add_argument("--compute-digests", action="store_true",
+                                 help="With --scan: compute SHA-256 content digests to link exact processing copies")
+    variant_sources.add_argument("--assignments", metavar="PATH",
+                                 help="Reviewed exact sample-column assignments JSON (default: packaged registry)")
+    variant_sources.add_argument("--write-inventory", metavar="PATH",
+                                 help="Write the resulting snapshot-pinned inventory JSON to PATH")
     variant_sources.add_argument("--limit", type=int, default=50, help="Rows to show in text view (default 50)")
     variant_sources.add_argument("--json", action="store_true", help="Snapshot-pinned inventory as JSON")
 
@@ -565,7 +577,25 @@ def browse(args, dataset):
     if args.command == "variant-sources":
         if args.limit < 0:
             raise ValueError("--limit must be nonnegative")
-        inventory = dataset.variant_sources(reviewed_inventory=args.inventory)
+        if args.scan and args.inventory:
+            raise ValueError("Pass either --scan or --inventory, not both")
+        if args.scan:
+            from .variant_sources import load_reviewed_assignments, scan_vcf_sources
+            assignments = load_reviewed_assignments(args.assignments)
+            inventory = scan_vcf_sources(
+                args.scan,
+                assignments=assignments,
+                snapshot_id=dataset.id if dataset is not None else None,
+                snapshot_name=dataset.name if dataset is not None else None,
+                compute_digests=args.compute_digests,
+                files=dataset.files.select(kind="variants") if dataset is not None else None,
+            )
+        else:
+            from .variant_sources import load_reviewed_assignments
+            assignments = load_reviewed_assignments(args.assignments) if args.assignments else None
+            inventory = dataset.variant_sources(
+                reviewed_inventory=args.inventory, assignments=assignments,
+            )
         if args.normal_only:
             inventory = inventory.normal_evidence_sources(
                 specimen=args.specimen,
@@ -585,6 +615,11 @@ def browse(args, dataset):
             )
         if args.unresolved_only:
             inventory = inventory.select(assignment_status="unresolved")
+        if args.write_inventory:
+            from pathlib import Path
+            out_path = Path(args.write_inventory)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(inventory.to_dict(), indent=2) + "\n", encoding="utf-8")
         if args.json:
             print_json(inventory.to_dict())
         else:
@@ -749,6 +784,8 @@ def main(argv=None):
             rows = list(Dataset.snapshots(cache=cache))
             print_json(rows) if args.json else print(snapshots_view(rows))
             return 0
+        if args.command == "variant-sources" and args.scan and args.snapshot is None:
+            return browse(args, None)
         # Browsing stays offline; commands that fetch bytes may use the network unless --offline.
         online = args.command in ("download", "reads", "repl") and not offline_enabled
         dataset = open_snapshot(args, cache, online)

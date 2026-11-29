@@ -125,13 +125,20 @@ BostonGene's reused 2023-01-27 draw and UCLA's reprocessed 2024-06-06 WGS normal
 library), callers, reference-confidence scope (`gvcf` vs `variant_only`), and
 processing/annotation/duplicate relationships. Unreviewed sample columns stay
 explicitly `unresolved` rather than being inferred from capitalization or substrings
-like `_Normal_DNA`.
+like `_Normal_DNA`. To inspect any local VCF/VCF.gz directory or file collection
+(reading headers only) without a snapshot, use `scan_vcf_sources(path, compute_digests=True)`
+or `osteosarc variant-sources --scan PATH --compute-digests --write-inventory reviewed.json`;
+pass `--snapshot` to pin scanned relative keys to a snapshot's file IDs and reload the
+file with `data.variant_sources(reviewed_inventory=...)`.
 
 For long-read RNA fusions, `data.table("rna_fusions")` preserves the raw
 `lr_fusions_concordance.tsv` values verbatim, while `data.fusion_provenance()` and
-`data.rna_fusions()` reconcile `T3_ont` provenance (keeping clinical collection site
-`MSKCC` / `2025-04-17` distinct from ONT processing provider `UCSF` / `2025-04`, and
-exposing the CTAT page's `"UCLA — pending mapping"` inconsistency) and distinguish
+`data.rna_fusions()` reconcile `T3_ont` provenance from packaged
+`osteosarc/data/fusion-provenance.json` (keeping clinical collection site `MSKCC` /
+`2025-04-17` distinct from ONT processing provider `UCSF` / `2025-04`, and exposing
+the CTAT page's `"UCLA — pending mapping"` inconsistency) and distinguish
 unavailable T3 short-read/DNA comparisons (`availability="unavailable"`,
 `matched=None`) from completed negative comparisons (`availability="available"`,
-`outcome="no_match"`, `matched=False`).
+`outcome="no_match"`, `matched=False`). Both `fusion_sample_provenance()` and
+`interpret_rna_fusions()` also accept `provenance_data=` or `sample_specs=` to
+reconcile arbitrary non-Osteosarc cohorts and timepoints.
