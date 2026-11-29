@@ -39,8 +39,8 @@ corrections=False. See [Snapshots and cache](snapshots.md).
 | `data.file(key)` | One file, by its key in the bucket, its URL or a table's name |
 | `data.variants(gene="MAP2")` | The variants page, with alleles; also by ID, vaccine, pipeline or status |
 | `data.variants("all")`, `data.variants("vaccine")` | Every entry, or just the vaccine targets |
-| `data.fusion_provenance()`, `data.rna_fusions()` | Reconciled CTAT-LR-FUSION sample provenance, T3 input inventory, and comparison availability (preserving raw concordance booleans) |
-| `data.variant_sources()` | Snapshot-pinned VCF/BCF variant-source inventory joining stable file IDs and exact VCF sample columns to reviewed specimen/normal groups, callers, gVCF scope, and processing relationships |
+| `data.fusion_provenance()`, `data.rna_fusions()` | Reconciled long-read RNA fusion provenance, input inventory, and comparison availability (preserving raw concordance booleans; also standalone via `fusion_sample_provenance` / `interpret_rna_fusions` with `provenance_data=` or `sample_specs=`) |
+| `data.variant_sources()`, `scan_vcf_sources(path)` | Snapshot-pinned VCF/BCF variant-source inventory (from a snapshot or any local VCF directory/files via header-only `read_vcf_header_lines`) joining exact sample columns to reviewed specimen/normal groups, callers, gVCF scope, and processing relationships |
 | `data.vaccines`, `data.vaccine_peptides("mRNA")` | Vaccine targets with ELISPOT results; the vaccines' peptides |
 | `data.timeline` | Every dated event: treatments, procedures, scans, MRD and labs |
 | `data.timeline.render()`, `.listing()`, `.around("2025-01-28")` | A chart by month, one line per event, or a week around a date |

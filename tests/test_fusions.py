@@ -310,3 +310,110 @@ def test_uncorrected_dataset_preserves_t3_specimen_disagreement(dataset):
     prov = fusion_sample_provenance(raw)["T3_ont"]
     assert prov.collection_site == "UCSF"  # raw uncorrected fixture value
     assert any(d["code"] == "specimen_registry_disagreement" for d in prov.inconsistencies)
+
+
+def test_general_synthetic_cohort_without_osteosarc_assumptions(tmp_path):
+    """Verify fusion reconciliation works on arbitrary non-Osteosarc cohorts and sample keys."""
+    cohort_specs = {
+        "P01_base_pb": {
+            "timepoint": "Baseline",
+            "specimen_id": "P01_baseline_tumor",
+            "default_collection_site": "HospitalA",
+            "default_collection_date": "2024-01-10",
+            "processing_provider": "SeqCoreX",
+            "library_label": "P01 Baseline PacBio",
+            "library_date": "2024-01",
+            "counterpart": "P01_base_paired",
+        },
+        "P01_relapse1_pb": {
+            "timepoint": "Relapse_1",
+            "specimen_id": "P01_rel1_tumor",
+            "default_collection_site": "HospitalA",
+            "default_collection_date": "2024-08-15",
+            "processing_provider": "SeqCoreX",
+            "library_label": "P01 Relapse 1 PacBio",
+            "library_date": "2024-08",
+            "counterpart": "P01_rel1_paired",
+        },
+        "P01_relapse2_pb": {
+            "timepoint": "Relapse_2",
+            "specimen_id": "P01_rel2_tumor",
+            "default_collection_site": "HospitalB",
+            "default_collection_date": "2025-02-01",
+            "processing_provider": "SeqCoreY",
+            "library_label": "P01 Relapse 2 PacBio",
+            "library_date": "2025-02",
+            "sample_metadata_status": "unresolved",
+            "library_to_specimen_linkage": "unresolved",
+            "ctat_page_claim": {"label": "HospitalA — pending", "date": None},
+            "page_claim_is_placeholder": True,
+            "counterpart": None,
+            "fallback_inventory": {
+                "short_read_rna_inputs": [
+                    {"sample_id": "P01_rel2_tumor", "assay": "scrna-seq", "platform": "illumina",
+                     "bulk_isofox_compatible": False},
+                ],
+            },
+        },
+    }
+    prov_file = tmp_path / "cohort-fusions.json"
+    prov_file.write_text(json.dumps({"schema_version": 1, "samples": cohort_specs}), encoding="utf-8")
+
+    prov = fusion_sample_provenance(provenance_data=prov_file)
+    rel2 = prov["P01_relapse2_pb"]
+    assert rel2.collection_site == "HospitalB"
+    assert rel2.processing_provider == "SeqCoreY"
+    assert rel2.input_inventory["earlier_timepoint_dna_available"] == ["Baseline", "Relapse_1"]
+    assert "Baseline, Relapse_1" in rel2.input_inventory["earlier_timepoint_dna_note"]
+    assert rel2.comparison_availability["isofox"].status == "unavailable"
+    assert "scrna-seq" in rel2.comparison_availability["isofox"].missing_input_reason
+    assert rel2.comparison_availability["dna_sv_pair"].status == "unavailable"
+    assert "Baseline/Relapse_1" in rel2.comparison_availability["dna_sv_pair"].missing_input_reason
+    assert any(d["code"] == "ctat_page_placeholder_label" for d in rel2.inconsistencies)
+    # Custom cohort does not inherit Osteosarc's website URLs.
+    assert "ctat_lr_fusion_page" not in rel2.comparison_availability["isofox"].provenance
+
+    rows = [
+        {"sample": "P01_base_pb", "fusion_name": "KIF5B--RET", "num_lr": "12",
+         "has_short_read": "True", "isofox_match": "True", "dna_sv_pair_match": "True"},
+        {"sample": "P01_relapse1_pb", "fusion_name": "KIF5B--RET", "num_lr": "8",
+         "has_short_read": "True", "isofox_match": "False", "dna_sv_pair_match": "False"},
+        {"sample": "P01_relapse2_pb", "fusion_name": "EML4--ALK", "num_lr": "25",
+         "has_short_read": "False", "isofox_match": "False", "dna_sv_pair_match": "False"},
+    ]
+    report = interpret_rna_fusions(rows, sample_specs=cohort_specs)
+    assert "table_pins" not in report.source
+    by_sample = {c.sample: c for c in report.calls}
+    assert by_sample["P01_base_pb"].comparisons["isofox_match"].outcome == "matched"
+    assert by_sample["P01_relapse1_pb"].comparisons["isofox_match"].outcome == "no_match"
+    assert by_sample["P01_relapse2_pb"].comparisons["isofox_match"].outcome == "unavailable"
+    assert by_sample["P01_relapse2_pb"].comparisons["dna_sv_pair_match"].matched is None
+
+    summary = report.longitudinal_summary("EML4--ALK")
+    assert list(summary["timepoints"]) == ["Baseline", "Relapse_1", "Relapse_2"]
+    assert summary["timepoints"]["Baseline"]["fusion_sample"] == "P01_base_pb"
+    assert summary["timepoints"]["Baseline"]["status"] == "no_filtered_call"
+    assert summary["timepoints"]["Baseline"]["measured_zero_expression"] is False
+    assert summary["timepoints"]["Relapse_2"]["fusion_sample"] == "P01_relapse2_pb"
+    assert summary["timepoints"]["Relapse_2"]["status"] == "called"
+    assert summary["timepoints"]["Relapse_2"]["num_lr_values"] == [25]
+
+
+def test_natural_numeric_timepoint_ordering_handles_multi_digit_timepoints():
+    specs = {
+        "S_t10_pb": {"timepoint": "T10", "specimen_id": "S_t10", "has_bulk_short_read_rna": False,
+                     "has_matched_timepoint_dna": False},
+        "S_t1_pb": {"timepoint": "T1", "specimen_id": "S_t1", "has_bulk_short_read_rna": True,
+                    "has_matched_timepoint_dna": True},
+        "S_t4_pb": {"timepoint": "T4", "specimen_id": "S_t4", "has_bulk_short_read_rna": True,
+                    "has_matched_timepoint_dna": True},
+    }
+    report = interpret_rna_fusions(
+        [{"sample": "S_t4_pb", "fusion_name": "BCR--ABL1", "num_lr": "19", "isofox_match": "True"}],
+        sample_specs=specs,
+    )
+    summary = report.longitudinal_summary("BCR--ABL1")
+    assert list(summary["timepoints"]) == ["T1", "T4", "T10"]
+    assert summary["timepoints"]["T4"]["fusion_sample"] == "S_t4_pb"
+    assert summary["timepoints"]["T4"]["status"] == "called"
+    assert report.samples["S_t10_pb"].input_inventory["earlier_timepoint_dna_available"] == ["T1", "T4"]

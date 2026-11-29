@@ -5,6 +5,21 @@ your version with `osteosarc --version`. Pin both the package version and your
 snapshot (by name or download date) for reproducible analyses. Full release notes are on
 [GitHub](https://github.com/iskandr/osteosarc/releases).
 
+## 0.15.14
+
+- Generalize `osteosarc.fusions` into a data-driven cohort reconciliation engine:
+  move Osteosarc-specific sample specs, table pins, and fallback inventories into
+  packaged `osteosarc/data/fusion-provenance.json` (`load_fusion_provenance_data`),
+  remove hardcoded `T1`/`T2`/`T3` and institution branches in favor of date- and
+  natural-numeric timepoint ordering and dynamic `longitudinal_summary()` sample
+  lookup, and accept caller-supplied `provenance_data=` / `sample_specs=`.
+- Generalize `osteosarc.variant_sources` for arbitrary local VCF collections: add
+  `scan_vcf_sources()` for header-only directory/file scanning with optional SHA-256
+  content digests and exact assignments, extend `read_vcf_header_lines()` to accept
+  text and binary streams, simplify inventory/relationship derivation, and add
+  `--scan`, `--compute-digests`, `--assignments`, and `--write-inventory` to
+  `osteosarc variant-sources`.
+
 ## 0.15.13
 
 - Reconcile CTAT-LR-FUSION `T3_ont` provenance and comparison availability

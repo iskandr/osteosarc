@@ -1,21 +1,26 @@
 """Long-read RNA fusion provenance reconciliation and comparison-availability semantics.
 
-Reconciles CTAT-LR-FUSION sample labels (``T1_ont``, ``T2_ont``, ``T3_ont``)
-with the specimen and library inventory while preserving raw source claims,
-keeping collection institution distinct from sequencing/processing provider,
-and distinguishing unavailable concordance comparisons (e.g. ``T3_ont``, which
-has no T3 oncoanalyser bulk-RNA/DNA counterpart) from completed negative
-comparisons.
+Reconciles long-read RNA fusion sample labels with specimen and library
+inventories while preserving raw source claims, keeping collection institution
+distinct from sequencing/processing provider, and distinguishing unavailable
+concordance comparisons from completed negative comparisons.
 
-Raw concordance table values are preserved unchanged for compatibility.
+Dataset-specific Osteosarc sample specs and table pins live in
+``osteosarc/data/fusion-provenance.json``; callers can pass ``provenance_data``
+or ``sample_specs`` to reconcile any other cohort or fusion dataset.
 """
 
 from __future__ import annotations
 
 import copy
+import json
 import re
+from collections import defaultdict
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
+from pathlib import Path
 
+from .errors import SchemaError
 from .urls import SITE
 
 CTAT_LR_FUSION_PAGE_URL = SITE + "ctat_lr_fusion/"
@@ -23,101 +28,41 @@ LR_FUSIONS_URL = SITE + "ctat_lr_fusion/tables/lr_fusions.tsv"
 LR_FUSIONS_CONCORDANCE_URL = SITE + "ctat_lr_fusion/tables/lr_fusions_concordance.tsv"
 SCRNASEQ_TIMELINE_URL = SITE + "scrnaseq/"
 
-#: Pinned public CTAT-LR-FUSION tables documented in osteosarc#115 (retrieved 2026-10-08).
-FUSION_TABLE_PINS = {
-    "lr_fusions": {
-        "url": LR_FUSIONS_URL,
-        "sha256": "80a6680bad7a1279117f7ba132507017d532a07f56b29a74711e75a33d9e6006",
-        "retrieved_date": "2026-10-08",
-        "expected_rows": 96,
-        "counts_by_sample": {"T1_ont": 21, "T2_ont": 51, "T3_ont": 24},
-    },
-    "rna_fusions": {
-        "url": LR_FUSIONS_CONCORDANCE_URL,
-        "sha256": "6b3859d7134d867fbe1a80500376e56fc8957ce04c86bfc0200e5b97c52cf3b2",
-        "retrieved_date": "2026-10-08",
-        "expected_rows": 96,
-        "counts_by_sample": {"T1_ont": 21, "T2_ont": 51, "T3_ont": 24},
-    },
-}
-
 _SHORT_READ_COLUMNS = ("has_short_read", "isofox_match")
 _DNA_COLUMNS = ("linx_match", "dna_sv_pair_match")
 _DNA_WINDOW_RE = re.compile(
-    r"^(?:dna_.*match|.*dna.*window.*match|.*window.*match|purple_.*match|sv_.*window.*match)$",
-    re.I,
+    r"^(?:dna_.*match|.*dna.*window.*match|.*window.*match|purple_.*match|sv_.*window.*match)$", re.I
 )
 _SHORT_READ_EXTRA_RE = re.compile(r"^(?:isofox_.*match|short_read_.*match|star_fusion_.*match)$", re.I)
-
-_SAMPLE_SPECS = {
-    "T1_ont": {
-        "timepoint": "T1",
-        "specimen_id": "T1_tumor",
-        "default_collection_site": "UCLA",
-        "default_collection_date": "2024-06-06",
-        "default_tissue_source": "Recurrent tumor biopsy (CT-guided, T4-T5)",
-        "processing_provider": "UCSF",
-        "library_label": "T1 UCSF Tumor ONT 2024-06",
-        "library_date": "2024-06",
-        "long_read_calling_status": "complete",
-        "filtered_call_count_pinned": 21,
-        "total_long_reads_pinned": 47650957,
-        "sample_metadata_status": "resolved",
-        "library_to_specimen_linkage": "unresolved",
-        "linkage_note": (
-            "Linked to T1_tumor in the sample registry, but the source procedure for the UCSF "
-            "scRNA/ONT/PacBio library is unconfirmed between the 2024-06-06 UCLA biopsy and a "
-            "2024-05-10 UCSF biopsy; do not assign a precise clinical date to the library."
-        ),
-        "ctat_page_claim": {"label": "T1 UCLA (2024-06)", "date": "2024-06", "has_oncoanalyser_counterpart": True},
-        "oncoanalyser_counterpart": "IPISRC044_T1_ucla",
-    },
-    "T2_ont": {
-        "timepoint": "T2",
-        "specimen_id": "T2_tumor",
-        "default_collection_site": "UCLA",
-        "default_collection_date": "2025-01-28",
-        "default_tissue_source": "Tumor biopsy (CT-guided, T4-T5)",
-        "processing_provider": "UCSF",
-        "library_label": "T2 UCSF Tumor ONT 2025-01",
-        "library_date": "2025-01",
-        "long_read_calling_status": "complete",
-        "filtered_call_count_pinned": 51,
-        "total_long_reads_pinned": 89210881,
-        "sample_metadata_status": "resolved",
-        "library_to_specimen_linkage": "resolved",
-        "linkage_note": "UCSF ONT library processed from the 2025-01-28 UCLA T2 biopsy specimen.",
-        "ctat_page_claim": {"label": "T2 UCLA (2025-01)", "date": "2025-01", "has_oncoanalyser_counterpart": True},
-        "oncoanalyser_counterpart": "IPISRC044_T2_ucla",
-    },
-    "T3_ont": {
-        "timepoint": "T3",
-        "specimen_id": "T3_tumor",
-        "default_collection_site": "MSKCC",
-        "default_collection_date": "2025-04-17",
-        "default_tissue_source": "Tumor resection (Th4-Th5)",
-        "processing_provider": "UCSF",
-        "library_label": "T3 UCSF Tumor ONT 2025-04",
-        "library_date": "2025-04",
-        "long_read_calling_status": "complete",
-        "filtered_call_count_pinned": 24,
-        "total_long_reads_pinned": 62446125,
-        "sample_metadata_status": "unresolved",
-        "library_to_specimen_linkage": "unresolved",
-        "linkage_note": (
-            "Clinical T3 specimen is the 2025-04-17 MSKCC Th4-Th5 resection, whereas preserved BAM "
-            "metadata labels the T3 ONT processing library as UCSF / April 2025. Collection "
-            "institution and sequencing/processing provider are kept distinct; do not assign the "
-            "precise clinical date (2025-04-17) to the library without a direct provenance link."
-        ),
-        "ctat_page_claim": {
-            "label": "UCLA \u2014 pending mapping",
-            "date": None,
-            "has_oncoanalyser_counterpart": False,
-        },
-        "oncoanalyser_counterpart": None,
-    },
+_NUMERIC_TP_RE = re.compile(r"^([A-Za-z_ -]*?)(\d+)$")
+_COMPARISON_SPECS = (
+    ("short_read_rna", "short_read_rna", ["has_short_read", "isofox_match"]),
+    ("isofox", "short_read_rna", ["isofox_match"]),
+    ("linx", "matched_dna", ["linx_match"]),
+    ("dna_sv_pair", "matched_dna", ["dna_sv_pair_match"]),
+    ("dna_window", "matched_dna", ["dna_window_*"]),
+)
+_AVAILABILITY_KEYS = {
+    "isofox_match": "isofox", "has_short_read": "short_read_rna",
+    "linx_match": "linx", "dna_sv_pair_match": "dna_sv_pair",
 }
+
+
+@lru_cache(maxsize=1)
+def _default_provenance_data():
+    return json.loads((Path(__file__).with_name("data") / "fusion-provenance.json").read_text(encoding="utf-8"))
+
+
+def load_fusion_provenance_data(path=None):
+    """Load declarative fusion provenance metadata (defaults to packaged Osteosarc JSON)."""
+    data = _default_provenance_data() if path is None else json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise SchemaError(f"Unsupported fusion provenance schema_version: {data.get('schema_version')!r}")
+    return copy.deepcopy(data)
+
+
+#: Pinned public CTAT-LR-FUSION tables loaded from ``osteosarc/data/fusion-provenance.json``.
+FUSION_TABLE_PINS = load_fusion_provenance_data()["table_pins"]
 
 
 @dataclass(frozen=True)
@@ -136,7 +81,7 @@ class ComparisonAvailability:
 
 @dataclass(frozen=True)
 class FusionSampleProvenance:
-    """Reconciled provenance and comparison-input inventory for one CTAT-LR-FUSION sample."""
+    """Reconciled provenance and comparison-input inventory for one fusion sample."""
 
     fusion_sample: str
     timepoint: str | None
@@ -189,9 +134,44 @@ class FusionCallRecord:
     raw: dict = field(default_factory=dict)
 
 
+def _natural_key(value):
+    return tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in re.split(r"(\d+)", str(value)))
+
+
+def _numeric_tp(value):
+    m = _NUMERIC_TP_RE.match(str(value or "").strip())
+    return (m.group(1).lower(), int(m.group(2))) if m else None
+
+
+def _is_earlier_timepoint(tp_a, tp_b, *, dates=None, order=None):
+    if not tp_a or not tp_b or tp_a == tp_b:
+        return False
+    if order and tp_a in order and tp_b in order:
+        return order[tp_a] < order[tp_b]
+    if dates and dates.get(tp_a) and dates.get(tp_b):
+        return dates[tp_a] < dates[tp_b]
+    na, nb = _numeric_tp(tp_a), _numeric_tp(tp_b)
+    return bool(na and nb and na[0] == nb[0] and na[1] < nb[1])
+
+
+def _order_timepoints(timepoints, *, dates=None, order=None):
+    unique = list(dict.fromkeys(tp for tp in timepoints if tp is not None))
+    if not unique:
+        return ()
+    if order:
+        return tuple(sorted([t for t in unique if t in order], key=order.__getitem__)
+                     + [t for t in unique if t not in order])
+    if dates and all(dates.get(tp) for tp in unique):
+        return tuple(sorted(unique, key=lambda tp: (dates[tp], _natural_key(tp))))
+    parsed = [_numeric_tp(tp) for tp in unique]
+    if all(parsed) and len({p[0] for p in parsed}) == 1:
+        return tuple(sorted(unique, key=lambda tp: _numeric_tp(tp)[1]))
+    return tuple(unique)
+
+
 @dataclass(frozen=True)
 class FusionConcordanceReport:
-    """Reconciled CTAT-LR-FUSION report preserving all calls and comparison availability."""
+    """Reconciled long-read RNA fusion report preserving all calls and comparison availability."""
 
     samples: dict
     calls: tuple[FusionCallRecord, ...]
@@ -207,675 +187,417 @@ class FusionConcordanceReport:
     def select(self, *, sample=None, timepoint=None, fusion=None):
         """Filter calls without dropping provenance or diagnostics."""
         filtered = tuple(
-            call for call in self.calls
-            if (sample is None or call.sample == sample)
-            and (timepoint is None or call.timepoint == timepoint)
-            and (fusion is None or call.fusion_name == fusion)
+            c for c in self.calls
+            if (sample is None or c.sample == sample)
+            and (timepoint is None or c.timepoint == timepoint)
+            and (fusion is None or c.fusion_name == fusion)
         )
-        return FusionConcordanceReport(
-            samples=self.samples,
-            calls=filtered,
-            diagnostics=self.diagnostics,
-            source=self.source,
-        )
+        return FusionConcordanceReport(self.samples, filtered, self.diagnostics, self.source)
 
-    def longitudinal_summary(self, fusion_name, *, timepoints=("T1", "T2", "T3")):
+    def longitudinal_summary(self, fusion_name, *, timepoints=None):
         """Summarize longitudinal filtered-call presence for one fusion across timepoints.
 
-        Absence of a filtered CTAT-LR-FUSION call (for example FTH1--FTL at T1
-        and T3 when called at T2) is reported as ``no_filtered_call`` and never
-        as measured zero expression.
+        Absence of a filtered long-read fusion call is reported as ``no_filtered_call``
+        and never as measured zero expression.
         """
-        by_tp = {tp: [] for tp in timepoints}
-        for call in self.calls:
-            if call.fusion_name == fusion_name and call.timepoint in by_tp:
-                by_tp[call.timepoint].append(call)
-        per_timepoint = {}
-        for tp in timepoints:
-            sample_key = f"{tp}_ont"
-            prov = self.samples.get(sample_key)
-            matching = by_tp[tp]
+        tp_to_samples, tp_dates = defaultdict(list), {}
+        for key, prov in self.samples.items():
+            if prov.timepoint is not None:
+                tp_to_samples[prov.timepoint].append(key)
+                if prov.collection_date and prov.collection_date < tp_dates.get(prov.timepoint, "\uffff"):
+                    tp_dates[prov.timepoint] = prov.collection_date
+
+        resolved_tps = (
+            _order_timepoints(list(tp_to_samples) + [c.timepoint for c in self.calls], dates=tp_dates)
+            if timepoints is None else tuple(timepoints)
+        )
+        per_tp = {}
+        for tp in resolved_tps:
+            keys = tp_to_samples.get(tp, [])
+            matching = [c for c in self.calls if c.fusion_name == fusion_name and c.timepoint == tp]
+            primary = matching[0].sample if matching else (keys[0] if keys else None)
+            prov = self.samples.get(primary) if primary else None
+            entry = {
+                "status": "called" if matching else "no_filtered_call",
+                "fusion_sample": primary,
+                "long_read_calling_status": prov.long_read_calling_status if prov else ("complete" if matching else "unknown"),
+                "sample_metadata_status": prov.sample_metadata_status if prov else "unknown",
+                "call_count": len(matching),
+            }
             if matching:
-                per_timepoint[tp] = {
-                    "status": "called",
-                    "fusion_sample": sample_key,
-                    "long_read_calling_status": prov.long_read_calling_status if prov else "complete",
-                    "sample_metadata_status": prov.sample_metadata_status if prov else "unknown",
-                    "call_count": len(matching),
-                    "num_lr_values": [c.num_lr for c in matching],
-                    "usable_for_longitudinal_rna": True,
-                }
+                entry.update(num_lr_values=[c.num_lr for c in matching], usable_for_longitudinal_rna=True)
             else:
-                per_timepoint[tp] = {
-                    "status": "no_filtered_call",
-                    "fusion_sample": sample_key,
-                    "long_read_calling_status": prov.long_read_calling_status if prov else "unknown",
-                    "sample_metadata_status": prov.sample_metadata_status if prov else "unknown",
-                    "call_count": 0,
-                    "measured_zero_expression": False,
-                    "note": (
-                        "No filtered CTAT-LR-FUSION call at this timepoint; absence from filtered "
-                        "fusion calls does not establish measured zero expression or biological absence."
-                    ),
-                }
-        return {
-            "fusion_name": fusion_name,
-            "timepoints": per_timepoint,
-        }
+                entry.update(
+                    measured_zero_expression=False,
+                    note="No filtered long-read RNA fusion call at this timepoint; absence from filtered "
+                         "fusion calls does not establish measured zero expression or biological absence.",
+                )
+            if len(keys) > 1:
+                entry["fusion_samples"] = list(keys)
+            per_tp[tp] = entry
+        return {"fusion_name": fusion_name, "timepoints": per_tp}
 
     def to_dict(self):
         return {
-            "schema_version": 1,
-            "source": copy.deepcopy(self.source),
+            "schema_version": 1, "source": copy.deepcopy(self.source),
             "samples": {k: asdict(v) for k, v in self.samples.items()},
-            "diagnostics": list(self.diagnostics),
-            "call_count": len(self.calls),
+            "diagnostics": list(self.diagnostics), "call_count": len(self.calls),
             "calls": [asdict(c) for c in self.calls],
         }
 
 
-def _inventory_inputs_for_sample(sample_id, timepoint, *, dataset=None, spec=None):
-    """Inventory existing RNA and matched DNA inputs for a clinical tumor timepoint."""
-    spec = spec or {}
-    counterpart = spec.get("oncoanalyser_counterpart")
+def _inventory_inputs_for_sample(sample_id, timepoint, *, samples=(), spec=None,
+                                 timepoint_dates=None, timepoint_order=None,
+                                 peer_dna_timepoints=()):
+    """Inventory existing RNA and matched DNA inputs for a tumor timepoint."""
+    spec, fallback = spec or {}, (spec or {}).get("fallback_inventory") or {}
+    has_explicit_cp = "oncoanalyser_counterpart" in spec or "counterpart" in spec
+    counterpart = spec["oncoanalyser_counterpart"] if "oncoanalyser_counterpart" in spec else spec.get("counterpart")
+    has_bulk_sr = spec.get("has_bulk_short_read_rna", fallback.get("has_bulk_short_read_rna"))
+    has_dna = spec.get("has_matched_timepoint_dna", fallback.get("has_matched_timepoint_dna"))
+    sr_inputs, lr_inputs, dna_inputs, related, earlier_dna = [], [], [], [], []
 
-    has_bulk_short_read_rna = None
-    has_matched_dna = None
-    existing_short_read_rna_inputs = []
-    existing_long_read_rna_inputs = []
-    existing_matched_dna_inputs = []
-    related_samples = []
-    earlier_dna_timepoints = []
+    sample = next((s for s in samples if sample_id and s.id == sample_id), None)
+    if sample is not None:
+        assays = set(sample.assays)
+        has_bulk_sr, has_dna = "rna-seq" in assays, bool({"wgs", "wes"} & assays)
+        for s in samples:
+            if s.timepoint != timepoint or s.tissue != "tumor":
+                continue
+            related.append({"sample_id": s.id, "assays": list(s.assays),
+                            "sequencing": [[a, p] for a, p in s.sequencing],
+                            "providers": list(s.providers), "bams": list(s.bams)})
+            for assay, platform in s.sequencing:
+                plat = platform or "illumina"
+                if assay == "rna-seq":
+                    sr_inputs.append({"sample_id": s.id, "assay": "rna-seq", "platform": plat, "bulk_isofox_compatible": True})
+                elif assay == "scrna-seq" and platform in ("ont", "pacbio"):
+                    lr_inputs.append({"sample_id": s.id, "assay": "scrna-seq", "platform": platform})
+                elif assay in ("scrna-seq", "cite-seq"):
+                    sr_inputs.append({"sample_id": s.id, "assay": assay, "platform": plat, "bulk_isofox_compatible": False,
+                                      "note": "Single-cell 10x library; not assay-compatible with bulk Isofox concordance."})
+                elif assay in ("wgs", "wes"):
+                    dna_inputs.append({"sample_id": s.id, "assay": assay, "platform": plat})
+        earlier_dna = list(_order_timepoints(
+            [s.timepoint for s in samples if s.tissue in ("tumor", "organoid") and ({"wgs", "wes"} & set(s.assays))
+             and _is_earlier_timepoint(s.timepoint, timepoint, dates=timepoint_dates, order=timepoint_order)],
+            dates=timepoint_dates, order=timepoint_order,
+        ))
 
+    if has_bulk_sr is None:
+        has_bulk_sr = counterpart is not None if has_explicit_cp else any(
+            x.get("bulk_isofox_compatible") for x in fallback.get("short_read_rna_inputs", ()))
+    if has_dna is None:
+        has_dna = counterpart is not None if has_explicit_cp else bool(fallback.get("matched_dna_inputs"))
+    if not earlier_dna:
+        earlier_dna = list(fallback.get("earlier_timepoint_dna_available", ())) or list(_order_timepoints(
+            [tp for tp in peer_dna_timepoints
+             if _is_earlier_timepoint(tp, timepoint, dates=timepoint_dates, order=timepoint_order)],
+            dates=timepoint_dates, order=timepoint_order,
+        ))
+    lr_inputs = lr_inputs or copy.deepcopy(fallback.get("long_read_rna_inputs", []))
+    sr_inputs = sr_inputs or copy.deepcopy(fallback.get("short_read_rna_inputs", []))
+    dna_inputs = dna_inputs or copy.deepcopy(fallback.get("matched_dna_inputs", []))
+
+    has_counterpart = counterpart is not None if has_explicit_cp else bool(has_bulk_sr or has_dna)
+    earlier_note = (
+        f"Earlier-timepoint DNA SV datasets exist only at {', '.join(earlier_dna)}; any DNA corroboration "
+        f"from those timepoints must remain labeled with its actual timepoint and never treated as "
+        f"matched {timepoint or sample_id or 'timepoint'} DNA."
+        if (not has_dna and earlier_dna) else None
+    )
+    return {
+        "has_long_read_rna": True, "has_bulk_short_read_rna": bool(has_bulk_sr),
+        "has_matched_timepoint_dna": bool(has_dna), "has_oncoanalyser_counterpart": has_counterpart,
+        "oncoanalyser_counterpart": counterpart, "long_read_rna_inputs": lr_inputs,
+        "short_read_rna_inputs": sr_inputs, "matched_dna_inputs": dna_inputs,
+        "related_samples": related, "earlier_timepoint_dna_available": earlier_dna,
+        "earlier_timepoint_dna_note": earlier_note,
+    }
+
+
+def _build_comparison_availability(fusion_sample, timepoint, inv, *, page_url=None, concordance_url=None):
+    """Build per-comparison availability records grounded in actual assay & pairing inventory."""
+    counterpart, has_cp = inv["oncoanalyser_counterpart"], inv["has_oncoanalyser_counterpart"]
+    sr_ok, dna_ok = bool(has_cp and inv["has_bulk_short_read_rna"]), bool(has_cp and inv["has_matched_timepoint_dna"])
+    label = f"{fusion_sample} ({timepoint})" if timepoint else fusion_sample
+
+    non_bulk = [x for x in inv.get("short_read_rna_inputs", ()) if not x.get("bulk_isofox_compatible")]
+    if sr_ok:
+        sr_reason = None
+    elif non_bulk:
+        assays = ", ".join(sorted({x.get("assay", "single-cell") for x in non_bulk}))
+        sr_reason = (f"No bulk short-read RNA (Isofox) counterpart exists for {label}; available short-read "
+                     f"RNA inputs ({assays}) are not assay-compatible with bulk Isofox concordance.")
+    else:
+        sr_reason = f"No assay-compatible bulk short-read RNA / Isofox counterpart available for {label}."
+
+    earlier = inv.get("earlier_timepoint_dna_available") or []
+    if dna_ok:
+        dna_reason = None
+    elif earlier:
+        dna_reason = (f"No matched-timepoint tumor DNA (WGS/WES) or DNA SV counterpart exists for {label}. "
+                      "Do not interpret exported False DNA booleans as biological absence of DNA support; "
+                      f"earlier-timepoint DNA corroboration ({'/'.join(earlier)}) must remain labeled with its actual timepoint.")
+    else:
+        dna_reason = f"No matched-timepoint DNA SV counterpart available for {label}."
+
+    prov_base = {"fusion_sample": fusion_sample, "timepoint": timepoint,
+                 **({"ctat_lr_fusion_page": page_url} if page_url else {}),
+                 **({"concordance_table": concordance_url} if concordance_url else {})}
+    return {
+        name: ComparisonAvailability(
+            name, mod, "available" if ok else "unavailable", ok, ok,
+            counterpart if ok else None, reason, dict(prov_base, fields=list(fields)),
+        )
+        for name, mod, fields in _COMPARISON_SPECS
+        for ok, reason in ((sr_ok, sr_reason) if mod == "short_read_rna" else (dna_ok, dna_reason),)
+    }
+
+
+def _resolve_provenance_config(provenance_data=None, sample_specs=None):
+    if provenance_data is None:
+        cfg = {} if sample_specs is not None else load_fusion_provenance_data()
+    elif isinstance(provenance_data, (str, Path)):
+        cfg = load_fusion_provenance_data(provenance_data)
+    else:
+        cfg = copy.deepcopy(provenance_data)
+    specs = copy.deepcopy(sample_specs) if sample_specs is not None else copy.deepcopy(cfg.get("samples", cfg))
+    return specs, cfg
+
+
+def fusion_sample_provenance(dataset=None, *, provenance_data=None, sample_specs=None):
+    """Reconcile long-read RNA fusion samples with specimen and library metadata.
+
+    Works offline with a :class:`~osteosarc.Dataset` snapshot, standalone using
+    packaged ``osteosarc/data/fusion-provenance.json``, or for any external
+    cohort by passing ``provenance_data`` (dict or JSON path) or ``sample_specs``.
+    """
+    specs, cfg = _resolve_provenance_config(provenance_data, sample_specs)
+    page_url, concordance_url = cfg.get("page_url"), cfg.get("concordance_url")
+    tp_order = {tp: i for i, tp in enumerate(cfg.get("timepoint_order", ()))} or None
+    samples = ()
     if dataset is not None:
         try:
-            samples = dataset.samples
+            samples = tuple(dataset.samples)
         except Exception:
             samples = ()
-        by_id = {s.id: s for s in samples}
-        sample = by_id.get(sample_id) if sample_id else None
-        if sample is not None:
-            assays = set(sample.assays)
-            has_bulk_short_read_rna = "rna-seq" in assays
-            has_matched_dna = bool({"wgs", "wes"} & assays)
-            for s in samples:
-                if s.timepoint == timepoint and s.tissue == "tumor":
-                    related_samples.append({
-                        "sample_id": s.id,
-                        "assays": list(s.assays),
-                        "sequencing": [[a, p] for a, p in s.sequencing],
-                        "providers": list(s.providers),
-                        "bams": list(s.bams),
-                    })
-                    for assay, platform in s.sequencing:
-                        if assay == "rna-seq":
-                            existing_short_read_rna_inputs.append({
-                                "sample_id": s.id,
-                                "assay": "rna-seq",
-                                "platform": platform or "illumina",
-                                "bulk_isofox_compatible": True,
-                            })
-                        elif assay == "scrna-seq" and platform in ("ont", "pacbio"):
-                            existing_long_read_rna_inputs.append({
-                                "sample_id": s.id,
-                                "assay": "scrna-seq",
-                                "platform": platform,
-                            })
-                        elif assay in ("scrna-seq", "cite-seq"):
-                            existing_short_read_rna_inputs.append({
-                                "sample_id": s.id,
-                                "assay": assay,
-                                "platform": platform or "illumina",
-                                "bulk_isofox_compatible": False,
-                                "note": "Single-cell 10x library; not assay-compatible with bulk Isofox concordance.",
-                            })
-                        elif assay in ("wgs", "wes"):
-                            existing_matched_dna_inputs.append({
-                                "sample_id": s.id,
-                                "assay": assay,
-                                "platform": platform or "illumina",
-                            })
-            # Check which earlier tumor timepoints actually carry DNA assays.
-            tp_order = {"T0": 0, "T1": 1, "T2": 2, "T3": 3}
-            cur_rank = tp_order.get(timepoint)
-            if cur_rank is not None:
-                for s in samples:
-                    rank = tp_order.get(s.timepoint)
-                    if (
-                        rank is not None
-                        and rank < cur_rank
-                        and s.tissue in ("tumor", "organoid")
-                        and ({"wgs", "wes"} & set(s.assays))
-                    ):
-                        earlier_dna_timepoints.append(s.timepoint)
-                earlier_dna_timepoints = sorted(set(earlier_dna_timepoints))
+    samples_by_id = {s.id: s for s in samples}
 
-    # Fall back to reviewed inventory knowledge when snapshot lacks full sample rows.
-    if has_bulk_short_read_rna is None:
-        has_bulk_short_read_rna = counterpart is not None
-    if has_matched_dna is None:
-        has_matched_dna = counterpart is not None
-    if timepoint == "T3" and not earlier_dna_timepoints:
-        earlier_dna_timepoints = ["T0", "T1", "T2"]
-    if timepoint == "T3" and not existing_long_read_rna_inputs:
-        existing_long_read_rna_inputs = [{"sample_id": "T3_tumor", "assay": "scrna-seq", "platform": "ont"}]
-    if timepoint == "T3" and not existing_short_read_rna_inputs:
-        existing_short_read_rna_inputs = [
-            {
-                "sample_id": "T3_tumor",
-                "assay": "scrna-seq",
-                "platform": "illumina",
-                "bulk_isofox_compatible": False,
-                "note": "Single-cell 10x library; not assay-compatible with bulk Isofox concordance.",
-            },
-            {
-                "sample_id": "T3_tumor_CD45neg",
-                "assay": "scrna-seq",
-                "platform": "illumina",
-                "bulk_isofox_compatible": False,
-                "note": "Sorted CD45-negative single-cell 10x fraction; not assay-compatible with bulk Isofox.",
-            },
-        ]
+    tp_dates = {}
+    for s in samples:
+        if s.timepoint and s.date and s.date < tp_dates.get(s.timepoint, "\uffff"):
+            tp_dates[s.timepoint] = s.date
+    for spec in specs.values():
+        tp, dt = spec.get("timepoint"), spec.get("default_collection_date")
+        if tp and dt and dt < tp_dates.get(tp, "\uffff"):
+            tp_dates[tp] = dt
 
-    return {
-        "has_long_read_rna": True,
-        "has_bulk_short_read_rna": bool(has_bulk_short_read_rna),
-        "has_matched_timepoint_dna": bool(has_matched_dna),
-        "has_oncoanalyser_counterpart": counterpart is not None,
-        "oncoanalyser_counterpart": counterpart,
-        "long_read_rna_inputs": existing_long_read_rna_inputs,
-        "short_read_rna_inputs": existing_short_read_rna_inputs,
-        "matched_dna_inputs": existing_matched_dna_inputs,
-        "related_samples": related_samples,
-        "earlier_timepoint_dna_available": earlier_dna_timepoints,
-        "earlier_timepoint_dna_note": (
-            "Earlier-timepoint DNA SV datasets exist only at "
-            f"{', '.join(earlier_dna_timepoints)}; any DNA corroboration from those timepoints "
-            "must remain labeled with its actual timepoint and never treated as matched T3 DNA."
-            if timepoint == "T3" and earlier_dna_timepoints else None
-        ),
-    }
-
-
-def _build_comparison_availability(fusion_sample, timepoint, inventory):
-    """Build per-comparison availability records grounded in actual assay & pairing inventory."""
-    counterpart = inventory["oncoanalyser_counterpart"]
-    has_onco = inventory["has_oncoanalyser_counterpart"]
-    has_bulk_rna = inventory["has_bulk_short_read_rna"]
-    has_dna = inventory["has_matched_timepoint_dna"]
-
-    short_read_available = bool(has_onco and has_bulk_rna)
-    dna_available = bool(has_onco and has_dna)
-
-    if short_read_available:
-        sr_reason = None
-    elif timepoint == "T3":
-        sr_reason = (
-            "No T3 oncoanalyser / bulk short-read RNA (Isofox) counterpart exists. "
-            "T3 short-read RNA inputs are 10x single-cell scRNA-seq only, which is not "
-            "assay-compatible with bulk short-read Isofox concordance."
+    peer_dna_tps = [
+        sp.get("timepoint") for sp in specs.values()
+        if sp.get("timepoint") and (
+            sp.get("has_matched_timepoint_dna")
+            or (sp.get("fallback_inventory") or {}).get("has_matched_timepoint_dna")
+            or (sp.get("fallback_inventory") or {}).get("matched_dna_inputs")
+            or (
+                sp.get("has_matched_timepoint_dna") is None
+                and (sp.get("oncoanalyser_counterpart") or sp.get("counterpart"))
+            )
         )
-    else:
-        sr_reason = f"No assay-compatible bulk short-read RNA / Isofox counterpart available for {fusion_sample}."
-
-    if dna_available:
-        dna_reason = None
-    elif timepoint == "T3":
-        dna_reason = (
-            "No matched T3 tumor DNA (WGS/WES) or T3 oncoanalyser (LINX/PURPLE) counterpart exists. "
-            "Do not interpret exported False DNA booleans as biological absence of DNA support; "
-            "earlier-timepoint DNA corroboration (T0/T1/T2) must remain labeled with its actual timepoint."
-        )
-    else:
-        dna_reason = f"No matched-timepoint DNA SV / oncoanalyser counterpart available for {fusion_sample}."
-
-    prov_base = {
-        "fusion_sample": fusion_sample,
-        "timepoint": timepoint,
-        "ctat_lr_fusion_page": CTAT_LR_FUSION_PAGE_URL,
-        "concordance_table": LR_FUSIONS_CONCORDANCE_URL,
-    }
-
-    sr_status = "available" if short_read_available else "unavailable"
-    dna_status = "available" if dna_available else "unavailable"
-
-    return {
-        "short_read_rna": ComparisonAvailability(
-            comparison="short_read_rna",
-            modality="short_read_rna",
-            status=sr_status,
-            assay_compatible=short_read_available,
-            specimen_paired=short_read_available,
-            counterpart=counterpart if short_read_available else None,
-            missing_input_reason=sr_reason,
-            provenance=dict(prov_base, fields=["has_short_read", "isofox_match"]),
-        ),
-        "isofox": ComparisonAvailability(
-            comparison="isofox",
-            modality="short_read_rna",
-            status=sr_status,
-            assay_compatible=short_read_available,
-            specimen_paired=short_read_available,
-            counterpart=counterpart if short_read_available else None,
-            missing_input_reason=sr_reason,
-            provenance=dict(prov_base, fields=["isofox_match"]),
-        ),
-        "linx": ComparisonAvailability(
-            comparison="linx",
-            modality="matched_dna",
-            status=dna_status,
-            assay_compatible=dna_available,
-            specimen_paired=dna_available,
-            counterpart=counterpart if dna_available else None,
-            missing_input_reason=dna_reason,
-            provenance=dict(prov_base, fields=["linx_match"]),
-        ),
-        "dna_sv_pair": ComparisonAvailability(
-            comparison="dna_sv_pair",
-            modality="matched_dna",
-            status=dna_status,
-            assay_compatible=dna_available,
-            specimen_paired=dna_available,
-            counterpart=counterpart if dna_available else None,
-            missing_input_reason=dna_reason,
-            provenance=dict(prov_base, fields=["dna_sv_pair_match"]),
-        ),
-        "dna_window": ComparisonAvailability(
-            comparison="dna_window",
-            modality="matched_dna",
-            status=dna_status,
-            assay_compatible=dna_available,
-            specimen_paired=dna_available,
-            counterpart=counterpart if dna_available else None,
-            missing_input_reason=dna_reason,
-            provenance=dict(prov_base, fields=["dna_window_*"]),
-        ),
-    }
-
-
-def fusion_sample_provenance(dataset=None):
-    """Reconcile ``T1_ont``, ``T2_ont``, and ``T3_ont`` with specimen and library metadata.
-
-    Works offline with a :class:`~osteosarc.Dataset` snapshot (reading its
-    specimen registry, timepoint summary, and curation state) or standalone
-    using the reviewed provenance metadata. Collection institution is kept
-    strictly distinct from sequencing/processing provider, and precise clinical
-    dates are never copied onto individual processing libraries without a
-    direct provenance link.
-    """
-    samples_by_id = {}
-    if dataset is not None:
-        try:
-            samples_by_id = {s.id: s for s in dataset.samples}
-        except Exception:
-            samples_by_id = {}
+    ]
 
     result = {}
-    for fusion_sample, spec in _SAMPLE_SPECS.items():
-        specimen_id = spec["specimen_id"]
-        sample_obj = samples_by_id.get(specimen_id)
-        collection_site = sample_obj.site if sample_obj and sample_obj.site else spec["default_collection_site"]
-        collection_date = sample_obj.date if sample_obj and sample_obj.date else spec["default_collection_date"]
-        tissue_source = (
-            sample_obj.description if sample_obj and sample_obj.description else spec["default_tissue_source"]
-        )
+    for fusion_sample, spec in specs.items():
+        specimen_id = spec.get("specimen_id")
+        obj = samples_by_id.get(specimen_id) if specimen_id else None
+        site = obj.site if obj and obj.site else spec.get("default_collection_site")
+        date = obj.date if obj and obj.date else spec.get("default_collection_date")
+        tissue = obj.description if obj and obj.description else spec.get("default_tissue_source")
+        calling = spec.get("long_read_calling_status", "complete")
+        linkage = spec.get("library_to_specimen_linkage", "resolved")
+        page_claim = spec.get("ctat_page_claim")
 
-        source_claims = {
-            "ctat_lr_fusion_page": dict(spec["ctat_page_claim"], url=CTAT_LR_FUSION_PAGE_URL),
-            "specimen_registry": {
-                "sample_id": specimen_id,
-                "collection_site": collection_site,
-                "collection_date": collection_date,
-                "tissue_source": tissue_source,
-                "disagreements": list(sample_obj.disagreements) if sample_obj else [],
-                "corrections": list(sample_obj.corrections) if sample_obj else [],
-            },
-            "bam_metadata": {
-                "library_label": spec["library_label"],
-                "processing_provider": spec["processing_provider"],
-                "library_date": spec["library_date"],
-            },
+        clinical = {"sample_id": specimen_id, "collection_site": site, "collection_date": date, "tissue_source": tissue}
+        library = {"library_label": spec.get("library_label"), "processing_provider": spec.get("processing_provider"),
+                   "library_date": spec.get("library_date")}
+        claims = {
+            "specimen_registry": {**clinical, "disagreements": list(obj.disagreements) if obj else [],
+                                  "corrections": list(obj.corrections) if obj else []},
+            "bam_metadata": dict(library),
         }
+        if page_claim is not None:
+            claims["ctat_lr_fusion_page"] = {**page_claim, **({"url": page_url} if page_url else {})}
 
         inconsistencies = []
-        if fusion_sample == "T3_ont":
+        if spec.get("page_claim_is_placeholder") or (page_claim and page_claim.get("is_placeholder")):
+            pub_label = page_claim.get("label") if page_claim else None
             inconsistencies.append({
-                "code": "ctat_page_placeholder_label",
-                "severity": "warning",
-                "source": CTAT_LR_FUSION_PAGE_URL,
-                "published_label": "UCLA \u2014 pending mapping",
-                "published_date": None,
-                "clinical_specimen": {
-                    "sample_id": specimen_id,
-                    "collection_site": collection_site,
-                    "collection_date": collection_date,
-                    "tissue_source": tissue_source,
-                },
-                "processing_library": {
-                    "library_label": spec["library_label"],
-                    "processing_provider": spec["processing_provider"],
-                    "library_date": spec["library_date"],
-                },
-                "message": (
-                    "The CTAT-LR-FUSION page still labels T3_ont 'UCLA \u2014 pending mapping' with no date "
-                    "even though T3 long-read fusion calling is complete (24 filtered calls / 62.4M long reads). "
-                    f"Clinical T3 specimen ({specimen_id}) is the {collection_date} {collection_site} resection; "
-                    f"preserved BAM metadata labels the ONT library {spec['processing_provider']} / {spec['library_date']}. "
-                    "Exact library-to-specimen linkage remains unresolved."
-                ),
+                "code": spec.get("page_claim_inconsistency_code", "ctat_page_placeholder_label"),
+                "severity": "warning", "source": page_url, "published_label": pub_label,
+                "published_date": page_claim.get("date") if page_claim else None,
+                "clinical_specimen": dict(clinical), "processing_library": dict(library),
+                "message": (f"Published page still labels {fusion_sample} {pub_label!r} even though "
+                            f"long-read fusion calling status is {calling!r}. Clinical specimen ({specimen_id}) "
+                            f"is {date or 'undated'} {site or 'unknown site'}; library metadata records "
+                            f"{library['processing_provider'] or 'unknown provider'} / "
+                            f"{library['library_date'] or 'undated'}."),
             })
-        if sample_obj and sample_obj.disagreements:
+        if obj and obj.disagreements:
             inconsistencies.append({
-                "code": "specimen_registry_disagreement",
-                "severity": "warning",
-                "sample_id": specimen_id,
-                "disagreements": list(sample_obj.disagreements),
-                "message": (
-                    f"Uncorrected specimen metadata for {specimen_id} disagrees with timeline/summary sources."
-                ),
+                "code": "specimen_registry_disagreement", "severity": "warning",
+                "sample_id": specimen_id, "disagreements": list(obj.disagreements),
+                "message": f"Uncorrected specimen metadata for {specimen_id} disagrees with timeline/summary sources.",
             })
-        if spec["library_to_specimen_linkage"] != "resolved":
+        if linkage != "resolved":
             inconsistencies.append({
-                "code": "unresolved_library_to_specimen_linkage",
-                "severity": "info",
-                "fusion_sample": fusion_sample,
-                "specimen_id": specimen_id,
-                "message": spec["linkage_note"],
+                "code": "unresolved_library_to_specimen_linkage", "severity": "info",
+                "fusion_sample": fusion_sample, "specimen_id": specimen_id,
+                "message": spec.get("linkage_note",
+                                    f"Library-to-specimen linkage for {fusion_sample} ({specimen_id}) remains {linkage}."),
             })
 
-        inventory = _inventory_inputs_for_sample(
-            specimen_id, spec["timepoint"], dataset=dataset, spec=spec,
-        )
-        availability = _build_comparison_availability(fusion_sample, spec["timepoint"], inventory)
-
-        sample_metadata_status = spec["sample_metadata_status"]
-        if sample_obj and sample_obj.disagreements:
-            sample_metadata_status = "unresolved"
-
+        inv = _inventory_inputs_for_sample(specimen_id, spec.get("timepoint"), samples=samples, spec=spec,
+                                           timepoint_dates=tp_dates, timepoint_order=tp_order,
+                                           peer_dna_timepoints=peer_dna_tps)
+        avail = _build_comparison_availability(fusion_sample, spec.get("timepoint"), inv,
+                                               page_url=page_url, concordance_url=concordance_url)
+        meta_status = "unresolved" if (obj and obj.disagreements) else spec.get("sample_metadata_status", "resolved")
         result[fusion_sample] = FusionSampleProvenance(
-            fusion_sample=fusion_sample,
-            timepoint=spec["timepoint"],
-            specimen_id=specimen_id,
-            long_read_calling_status=spec["long_read_calling_status"],
-            sample_metadata_status=sample_metadata_status,
-            library_to_specimen_linkage=spec["library_to_specimen_linkage"],
-            collection_site=collection_site,
-            collection_date=collection_date,
-            tissue_source=tissue_source,
-            processing_provider=spec["processing_provider"],
-            library_label=spec["library_label"],
-            library_date=spec["library_date"],
-            usable_for_longitudinal_rna=True,
-            source_claims=source_claims,
-            inconsistencies=tuple(inconsistencies),
-            input_inventory=inventory,
-            comparison_availability=availability,
+            fusion_sample=fusion_sample, timepoint=spec.get("timepoint"), specimen_id=specimen_id,
+            long_read_calling_status=calling, sample_metadata_status=meta_status,
+            library_to_specimen_linkage=linkage, collection_site=site, collection_date=date,
+            tissue_source=tissue, processing_provider=library["processing_provider"],
+            library_label=library["library_label"], library_date=library["library_date"],
+            usable_for_longitudinal_rna=spec.get("usable_for_longitudinal_rna", True),
+            source_claims=claims, inconsistencies=tuple(inconsistencies),
+            input_inventory=inv, comparison_availability=avail,
         )
-
     return result
 
 
 def _unknown_sample_provenance(sample_name):
-    """Fallback provenance for an unrecognized fusion sample label without guessing."""
-    unknown_avail = {
-        "short_read_rna": ComparisonAvailability(
-            comparison="short_read_rna",
-            modality="short_read_rna",
-            status="not_run",
-            assay_compatible=False,
-            specimen_paired=False,
-            missing_input_reason=f"Sample {sample_name!r} has no reconciled comparison counterpart.",
-        ),
-        "matched_dna": ComparisonAvailability(
-            comparison="matched_dna",
-            modality="matched_dna",
-            status="not_run",
-            assay_compatible=False,
-            specimen_paired=False,
-            missing_input_reason=f"Sample {sample_name!r} has no reconciled matched-DNA counterpart.",
-        ),
+    avail = {
+        mod: ComparisonAvailability(mod, mod, "not_run", False, False,
+                                    missing_input_reason=f"Sample {sample_name!r} has no reconciled {mod} counterpart.")
+        for mod in ("short_read_rna", "matched_dna")
     }
     return FusionSampleProvenance(
-        fusion_sample=sample_name,
-        timepoint=None,
-        specimen_id=None,
-        long_read_calling_status="unknown",
-        sample_metadata_status="unresolved",
-        library_to_specimen_linkage="unresolved",
-        usable_for_longitudinal_rna=True,
-        inconsistencies=({
-            "code": "unrecognized_fusion_sample",
-            "severity": "warning",
-            "fusion_sample": sample_name,
-            "message": f"Fusion sample {sample_name!r} is not in the reconciled CTAT-LR-FUSION inventory.",
-        },),
-        input_inventory={},
-        comparison_availability=unknown_avail,
+        fusion_sample=sample_name, timepoint=None, specimen_id=None,
+        long_read_calling_status="unknown", sample_metadata_status="unresolved",
+        library_to_specimen_linkage="unresolved", usable_for_longitudinal_rna=True,
+        inconsistencies=({"code": "unrecognized_fusion_sample", "severity": "warning",
+                          "fusion_sample": sample_name,
+                          "message": f"Fusion sample {sample_name!r} is not in the reconciled provenance inventory."},),
+        comparison_availability=avail,
     )
 
 
-def _comparison_modality(column_name):
-    if column_name in _SHORT_READ_COLUMNS or _SHORT_READ_EXTRA_RE.match(column_name):
+def _comparison_modality(col):
+    if col in _SHORT_READ_COLUMNS or _SHORT_READ_EXTRA_RE.match(col):
         return "short_read_rna"
-    if column_name in _DNA_COLUMNS or _DNA_WINDOW_RE.match(column_name):
-        return "matched_dna"
-    return None
-
-
-def _availability_key(column_name, modality):
-    if column_name == "isofox_match":
-        return "isofox"
-    if column_name == "has_short_read":
-        return "short_read_rna"
-    if column_name == "linx_match":
-        return "linx"
-    if column_name == "dna_sv_pair_match":
-        return "dna_sv_pair"
-    if modality == "matched_dna":
-        return "dna_window"
-    return "short_read_rna"
+    return "matched_dna" if (col in _DNA_COLUMNS or _DNA_WINDOW_RE.match(col)) else None
 
 
 def _parse_bool_cell(value):
-    if value is None:
-        return None
-    if isinstance(value, bool):
+    if isinstance(value, bool) or value is None:
         return value
     text = str(value).strip().lower()
-    if text in ("true", "t", "1", "yes"):
-        return True
-    if text in ("false", "f", "0", "no"):
-        return False
-    return None
+    return True if text in ("true", "t", "1", "yes") else (False if text in ("false", "f", "0", "no") else None)
 
 
 def _parse_int_cell(value):
     if value is None or isinstance(value, bool):
         return None
     text = str(value).strip()
-    if re.fullmatch(r"\d+", text):
-        return int(text)
-    return None
+    return int(text) if re.fullmatch(r"\d+", text) else None
 
 
-def _assess_comparison(column_name, raw_value, sample_prov):
-    modality = _comparison_modality(column_name)
-    avail_key = _availability_key(column_name, modality)
-    avail = (
-        sample_prov.comparison_availability.get(avail_key)
-        or sample_prov.comparison_availability.get(modality)
-    )
-    availability = avail.status if avail is not None else "unavailable"
-    reason = avail.missing_input_reason if avail is not None else None
-    provenance = dict(avail.provenance) if avail is not None else {"fusion_sample": sample_prov.fusion_sample}
+def _assess_comparison(col, raw_value, prov):
+    mod = _comparison_modality(col)
+    avail = (prov.comparison_availability.get(_AVAILABILITY_KEYS.get(col, "dna_window" if mod == "matched_dna" else "short_read_rna"))
+             or prov.comparison_availability.get(mod))
+    status, reason = (avail.status, avail.missing_input_reason) if avail else ("unavailable", None)
+    meta = dict(avail.provenance) if avail else {"fusion_sample": prov.fusion_sample}
+    raw_text, parsed = "" if raw_value is None else str(raw_value), _parse_bool_cell(raw_value)
 
-    raw_text = "" if raw_value is None else str(raw_value)
-    parsed = _parse_bool_cell(raw_value)
-
-    if availability == "unavailable":
-        return ComparisonAssessment(
-            field=column_name,
-            modality=modality,
-            raw_value=raw_text,
-            availability="unavailable",
-            outcome="unavailable",
-            matched=None,
-            missing_input_reason=reason,
-            provenance=provenance,
-        )
-    if availability == "not_run" or raw_text.strip() == "" or raw_text.strip().upper() in ("NA", "N/A", "NONE", "NULL"):
-        return ComparisonAssessment(
-            field=column_name,
-            modality=modality,
-            raw_value=raw_text,
-            availability="not_run",
-            outcome="not_run",
-            matched=None,
-            missing_input_reason=reason or f"Comparison {column_name!r} was not run or has no evaluated value.",
-            provenance=provenance,
-        )
-    if parsed is True:
-        return ComparisonAssessment(
-            field=column_name,
-            modality=modality,
-            raw_value=raw_text,
-            availability="available",
-            outcome="matched",
-            matched=True,
-            missing_input_reason=None,
-            provenance=provenance,
-        )
-    if parsed is False:
-        return ComparisonAssessment(
-            field=column_name,
-            modality=modality,
-            raw_value=raw_text,
-            availability="available",
-            outcome="no_match",
-            matched=False,
-            missing_input_reason=None,
-            provenance=provenance,
-        )
-    return ComparisonAssessment(
-        field=column_name,
-        modality=modality,
-        raw_value=raw_text,
-        availability=availability,
-        outcome="unknown",
-        matched=None,
-        missing_input_reason=f"Unrecognized comparison value {raw_text!r} in column {column_name!r}.",
-        provenance=provenance,
-    )
+    if status == "unavailable":
+        state = ("unavailable", "unavailable", None, reason)
+    elif status == "not_run" or raw_text.strip().upper() in ("", "NA", "N/A", "NONE", "NULL"):
+        state = ("not_run", "not_run", None, reason or f"Comparison {col!r} was not run or has no evaluated value.")
+    elif parsed is True:
+        state = ("available", "matched", True, None)
+    elif parsed is False:
+        state = ("available", "no_match", False, None)
+    else:
+        state = (status, "unknown", None, f"Unrecognized comparison value {raw_text!r} in column {col!r}.")
+    return ComparisonAssessment(col, mod, raw_text, *state, provenance=meta)
 
 
 def _normalize_earlier_corroboration(entries, fusion_timepoint):
-    """Ensure every cross-timepoint DNA corroboration record stays labeled with its actual timepoint."""
-    normalized = []
+    out = []
     for entry in entries or ():
         tp = entry.get("timepoint")
         if not tp:
             raise ValueError("Earlier-timepoint DNA corroboration entries must declare their actual 'timepoint'")
-        normalized.append({
-            **dict(entry),
-            "timepoint": tp,
-            "matched_to_fusion_timepoint": tp == fusion_timepoint,
-        })
-    return tuple(normalized)
+        out.append({**dict(entry), "timepoint": tp, "matched_to_fusion_timepoint": tp == fusion_timepoint})
+    return tuple(out)
 
 
-def interpret_rna_fusions(
-    table,
-    *,
-    dataset=None,
-    provenance=None,
-    earlier_dna_corroboration=None,
-):
-    """Interpret CTAT-LR-FUSION concordance rows without mutating raw table values.
+def interpret_rna_fusions(table, *, dataset=None, provenance=None, provenance_data=None,
+                          sample_specs=None, earlier_dna_corroboration=None):
+    """Interpret long-read RNA fusion concordance rows without mutating raw table values.
 
-    Parameters
-    ----------
-    table:
-        A :class:`~osteosarc.parsing.Table` (for example ``dataset.table("rna_fusions")``)
-        or any sequence of row dictionaries.
-    dataset:
-        Optional :class:`~osteosarc.Dataset` used to reconcile specimen and
-        assay availability dynamically against the snapshot.
-    provenance:
-        Optional pre-built mapping ``{sample_name: FusionSampleProvenance}``.
-    earlier_dna_corroboration:
-        Optional mapping ``{fusion_name: [corroboration_dict, ...]}`` or
-        ``{(sample, fusion_name): [...]}``. Every entry must explicitly carry
-        its actual ``timepoint`` (e.g. ``"T0"``, ``"T1"``, ``"T2"``) and is
-        kept separate from matched-timepoint DNA concordance.
+    Accepts any :class:`~osteosarc.parsing.Table` or sequence of row dicts.
+    Supply ``provenance``, ``provenance_data``, or ``sample_specs`` to reconcile
+    arbitrary non-Osteosarc cohorts.
     """
     rows = list(table)
     columns = tuple(getattr(table, "columns", ())) or tuple(dict.fromkeys(k for r in rows for k in r))
-    comparison_columns = tuple(c for c in columns if _comparison_modality(c) is not None)
+    comp_cols = tuple(c for c in columns if _comparison_modality(c) is not None)
+    sample_map = dict(
+        fusion_sample_provenance(dataset, provenance_data=provenance_data, sample_specs=sample_specs)
+        if provenance is None else provenance
+    )
+    earlier_map = earlier_dna_corroboration or {}
+    calls, diagnostics, seen = [], [], set()
 
-    sample_map = dict(fusion_sample_provenance(dataset) if provenance is None else provenance)
-    earlier_dna_corroboration = earlier_dna_corroboration or {}
-
-    calls = []
-    diagnostics = []
-    seen_inconsistencies = set()
-
-    for prov in sample_map.values():
-        for diag in prov.inconsistencies:
+    def record_diags(items):
+        for diag in items:
             key = (diag.get("code"), diag.get("fusion_sample") or diag.get("sample_id"))
-            if key not in seen_inconsistencies:
-                seen_inconsistencies.add(key)
+            if key not in seen:
+                seen.add(key)
                 diagnostics.append(diag)
 
+    for prov in sample_map.values():
+        record_diags(prov.inconsistencies)
+
     for row in rows:
-        raw_row = dict(row)
-        sample_name = raw_row.get("sample") or ""
-        fusion_name = raw_row.get("fusion_name") or raw_row.get("fusion") or ""
-        if sample_name not in sample_map:
-            sample_map[sample_name] = _unknown_sample_provenance(sample_name)
-            for diag in sample_map[sample_name].inconsistencies:
-                key = (diag.get("code"), sample_name)
-                if key not in seen_inconsistencies:
-                    seen_inconsistencies.add(key)
-                    diagnostics.append(diag)
-        prov = sample_map[sample_name]
-
-        assessments = {
-            col: _assess_comparison(col, raw_row.get(col), prov)
-            for col in comparison_columns
-        }
-        corroboration_raw = (
-            earlier_dna_corroboration.get((sample_name, fusion_name))
-            or earlier_dna_corroboration.get(fusion_name)
-            or ()
-        )
-        corroboration = _normalize_earlier_corroboration(corroboration_raw, prov.timepoint)
-
-        num_lr = _parse_int_cell(raw_row.get("num_lr") or raw_row.get("long_read_count") or raw_row.get("lr_count"))
+        raw = dict(row)
+        sname, fname = raw.get("sample") or "", raw.get("fusion_name") or raw.get("fusion") or ""
+        if sname not in sample_map:
+            sample_map[sname] = _unknown_sample_provenance(sname)
+            record_diags(sample_map[sname].inconsistencies)
+        prov = sample_map[sname]
+        corr = earlier_map.get((sname, fname)) or earlier_map.get(fname) or ()
         calls.append(FusionCallRecord(
-            sample=sample_name,
-            fusion_name=fusion_name,
-            timepoint=prov.timepoint,
-            specimen_id=prov.specimen_id,
+            sample=sname, fusion_name=fname, timepoint=prov.timepoint, specimen_id=prov.specimen_id,
             long_read_calling_status=prov.long_read_calling_status,
             sample_metadata_status=prov.sample_metadata_status,
             library_to_specimen_linkage=prov.library_to_specimen_linkage,
             usable_for_longitudinal_rna=prov.usable_for_longitudinal_rna,
-            num_lr=num_lr,
-            comparisons=assessments,
-            earlier_timepoint_dna_corroboration=corroboration,
-            raw=raw_row,
+            num_lr=_parse_int_cell(raw.get("num_lr") or raw.get("long_read_count") or raw.get("lr_count")),
+            comparisons={c: _assess_comparison(c, raw.get(c), prov) for c in comp_cols},
+            earlier_timepoint_dna_corroboration=_normalize_earlier_corroboration(corr, prov.timepoint),
+            raw=raw,
         ))
 
     source_meta = dict(getattr(table, "source", None) or {})
     if dataset is not None:
         source_meta.setdefault("snapshot_id", dataset.id)
         source_meta.setdefault("snapshot_name", dataset.name)
-    source_meta.setdefault("comparison_columns", list(comparison_columns))
-    source_meta.setdefault("table_pins", FUSION_TABLE_PINS)
-
-    return FusionConcordanceReport(
-        samples=sample_map,
-        calls=tuple(calls),
-        diagnostics=tuple(diagnostics),
-        source=source_meta,
-    )
+    source_meta.setdefault("comparison_columns", list(comp_cols))
+    if provenance is None and sample_specs is None:
+        pins = FUSION_TABLE_PINS if provenance_data is None else _resolve_provenance_config(provenance_data)[1].get("table_pins")
+        if pins:
+            source_meta.setdefault("table_pins", pins)
+    return FusionConcordanceReport(sample_map, tuple(calls), tuple(diagnostics), source_meta)

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "source_issue": "https://github.com/iskandr/osteosarc/issues/115",
+  "page_url": "https://osteosarc.com/ctat_lr_fusion/",
+  "concordance_url": "https://osteosarc.com/ctat_lr_fusion/tables/lr_fusions_concordance.tsv",
+  "table_pins": {
+    "lr_fusions": {
+      "url": "https://osteosarc.com/ctat_lr_fusion/tables/lr_fusions.tsv",
+      "sha256": "80a6680bad7a1279117f7ba132507017d532a07f56b29a74711e75a33d9e6006",
+      "retrieved_date": "2026-10-08",
+      "expected_rows": 96,
+      "counts_by_sample": {
+        "T1_ont": 21,
+        "T2_ont": 51,
+        "T3_ont": 24
+      }
+    },
+    "rna_fusions": {
+      "url": "https://osteosarc.com/ctat_lr_fusion/tables/lr_fusions_concordance.tsv",
+      "sha256": "6b3859d7134d867fbe1a80500376e56fc8957ce04c86bfc0200e5b97c52cf3b2",
+      "retrieved_date": "2026-10-08",
+      "expected_rows": 96,
+      "counts_by_sample": {
+        "T1_ont": 21,
+        "T2_ont": 51,
+        "T3_ont": 24
+      }
+    }
+  },
+  "samples": {
+    "T1_ont": {
+      "timepoint": "T1",
+      "specimen_id": "T1_tumor",
+      "default_collection_site": "UCLA",
+      "default_collection_date": "2024-06-06",
+      "default_tissue_source": "Recurrent tumor biopsy (CT-guided, T4-T5)",
+      "processing_provider": "UCSF",
+      "library_label": "T1 UCSF Tumor ONT 2024-06",
+      "library_date": "2024-06",
+      "long_read_calling_status": "complete",
+      "filtered_call_count_pinned": 21,
+      "total_long_reads_pinned": 47650957,
+      "sample_metadata_status": "resolved",
+      "library_to_specimen_linkage": "unresolved",
+      "linkage_note": "Linked to T1_tumor in the sample registry, but the source procedure for the UCSF scRNA/ONT/PacBio library is unconfirmed between the 2024-06-06 UCLA biopsy and a 2024-05-10 UCSF biopsy; do not assign a precise clinical date to the library.",
+      "ctat_page_claim": {
+        "label": "T1 UCLA (2024-06)",
+        "date": "2024-06",
+        "has_oncoanalyser_counterpart": true
+      },
+      "oncoanalyser_counterpart": "IPISRC044_T1_ucla"
+    },
+    "T2_ont": {
+      "timepoint": "T2",
+      "specimen_id": "T2_tumor",
+      "default_collection_site": "UCLA",
+      "default_collection_date": "2025-01-28",
+      "default_tissue_source": "Tumor biopsy (CT-guided, T4-T5)",
+      "processing_provider": "UCSF",
+      "library_label": "T2 UCSF Tumor ONT 2025-01",
+      "library_date": "2025-01",
+      "long_read_calling_status": "complete",
+      "filtered_call_count_pinned": 51,
+      "total_long_reads_pinned": 89210881,
+      "sample_metadata_status": "resolved",
+      "library_to_specimen_linkage": "resolved",
+      "linkage_note": "UCSF ONT library processed from the 2025-01-28 UCLA T2 biopsy specimen.",
+      "ctat_page_claim": {
+        "label": "T2 UCLA (2025-01)",
+        "date": "2025-01",
+        "has_oncoanalyser_counterpart": true
+      },
+      "oncoanalyser_counterpart": "IPISRC044_T2_ucla"
+    },
+    "T3_ont": {
+      "timepoint": "T3",
+      "specimen_id": "T3_tumor",
+      "default_collection_site": "MSKCC",
+      "default_collection_date": "2025-04-17",
+      "default_tissue_source": "Tumor resection (Th4-Th5)",
+      "processing_provider": "UCSF",
+      "library_label": "T3 UCSF Tumor ONT 2025-04",
+      "library_date": "2025-04",
+      "long_read_calling_status": "complete",
+      "filtered_call_count_pinned": 24,
+      "total_long_reads_pinned": 62446125,
+      "sample_metadata_status": "unresolved",
+      "library_to_specimen_linkage": "unresolved",
+      "linkage_note": "Clinical T3 specimen is the 2025-04-17 MSKCC Th4-Th5 resection, whereas preserved BAM metadata labels the T3 ONT processing library as UCSF / April 2025. Collection institution and sequencing/processing provider are kept distinct; do not assign the precise clinical date (2025-04-17) to the library without a direct provenance link.",
+      "ctat_page_claim": {
+        "label": "UCLA \u2014 pending mapping",
+        "date": null,
+        "has_oncoanalyser_counterpart": false
+      },
+      "page_claim_is_placeholder": true,
+      "oncoanalyser_counterpart": null,
+      "fallback_inventory": {
+        "earlier_timepoint_dna_available": [
+          "T0",
+          "T1",
+          "T2"
+        ],
+        "long_read_rna_inputs": [
+          {
+            "sample_id": "T3_tumor",
+            "assay": "scrna-seq",
+            "platform": "ont"
+          }
+        ],
+        "short_read_rna_inputs": [
+          {
+            "sample_id": "T3_tumor",
+            "assay": "scrna-seq",
+            "platform": "illumina",
+            "bulk_isofox_compatible": false,
+            "note": "Single-cell 10x library; not assay-compatible with bulk Isofox concordance."
+          },
+          {
+            "sample_id": "T3_tumor_CD45neg",
+            "assay": "scrna-seq",
+            "platform": "illumina",
+            "bulk_isofox_compatible": false,
+            "note": "Sorted CD45-negative single-cell 10x fraction; not assay-compatible with bulk Isofox."
+          }
+        ]
+      }
+    }
+  }
+}
