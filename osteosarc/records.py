@@ -12,6 +12,7 @@ import hashlib
 import struct
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 from .cache import stable_id
 from .errors import IntegrityError
@@ -115,7 +116,7 @@ def read_template(read):
 
 @dataclass(frozen=True)
 class FixtureRecord:
-    read: object
+    read: Any
     digest: str
 
     @property
@@ -140,7 +141,7 @@ def read_records(path, *, keep=None, digests=None):
     with pysam.AlignmentFile(path, "rb") as bam:
         for read in bam:
             block, identity = next(stored, (None, None))
-            if block is None:
+            if block is None or identity is None:
                 raise IntegrityError("BAM readers disagree on record count")
             if keep is None and digests is None:
                 yield FixtureRecord(read, identity(block))

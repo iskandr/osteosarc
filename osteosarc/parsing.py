@@ -132,11 +132,15 @@ def parse_variant_index(html):
         link = row.select_one('a[href^="/variant/"]')
         if len(cells) != 9 or link is None:
             raise SchemaError("Variant index schema changed")
-        rows.append(dict(id=link["href"].rstrip("/").split("/")[-1],
+        href = link["href"]
+        vaccines = row["data-vaccines"]
+        if not isinstance(href, str) or not isinstance(vaccines, str):
+            raise SchemaError("Variant index schema changed")
+        rows.append(dict(id=href.rstrip("/").split("/")[-1],
                          gene=cells[0].get_text(" ", strip=True),
                          location=cells[1].get_text(" ", strip=True),
                          protein_label=cells[2].get_text(" ", strip=True),
-                         vaccine_count=int(row["data-vaccines"])))
+                         vaccine_count=int(vaccines)))
     if not rows or len({r["id"] for r in rows}) != len(rows):
         raise SchemaError("Missing or duplicate variant IDs")
     return rows

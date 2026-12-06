@@ -271,7 +271,7 @@ def _run_bounded(command, output, max_records, timeout):
             # interrupts its constructor on a pipe. Read BAM framing forwards
             # only and copy stored blocks, preserving all original record bytes.
             with gzip.GzipFile(fileobj=process.stdout, mode="rb") as bam, \
-                    (pysam.BGZFile(output, "wb") if output is not None else nullcontext()) as out:
+                    (pysam.BGZFile(str(output), "wb", None) if output is not None else nullcontext()) as out:
                 def write(value):
                     if out is not None:
                         out.write(value)
@@ -328,7 +328,8 @@ def _run_bounded(command, output, max_records, timeout):
             if process.poll() is None:
                 process.kill()
             process.wait()
-            process.stdout.close()
+            if process.stdout is not None:
+                process.stdout.close()
         if expired.is_set():
             stderr.seek(0)
             raise subprocess.TimeoutExpired(command, timeout, stderr=stderr.read())
@@ -467,7 +468,7 @@ def inspect_alignment(source, *, cache=None, snapshot_id=None, timeout=600):
                 if int(before["content-length"]) != file.size:
                     raise IntegrityError("Remote alignment size differs from the pinned inventory")
             inventory_modification = _check_inventory_time(
-                request["source_modified"], before.get("last-modified"), source=location) if remote else None
+                request["source_modified"], before.get("last-modified"), source=location) if before is not None else None
             identity = None if remote else file_identity(location)
             command = ["samtools", "view", "--no-PG", "-H", location]
             header_text = _run(command, timeout).stdout.decode()
@@ -633,12 +634,12 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
             info = inspect_alignment(source, cache=cache, snapshot_id=snapshot_id, timeout=timeout)
             header_text = info.path.read_text()
             resolved = resolve_regions(regions, info.header)
-            before = checking.result() if remote else None
+            before = checking.result() if checking is not None else None
             if before and file and file.size is not None and before["content-length"] is not None:
                 if int(before["content-length"]) != file.size:
                     raise IntegrityError("Remote alignment size differs from the pinned inventory")
             inventory_modification = _check_inventory_time(
-                request["source_modified"], before.get("last-modified"), source=location) if remote else None
+                request["source_modified"], before.get("last-modified"), source=location) if before is not None else None
             if remote and before != info.receipt["remote_identity"]:
                 raise IntegrityError("Remote alignment changed since header inspection; use a new snapshot")
             index_receipt = None

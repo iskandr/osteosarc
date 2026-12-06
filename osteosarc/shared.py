@@ -712,17 +712,21 @@ def build_shared_recipe(spec, dataset, *, required=(), log=print, workers=6, req
     split_regions = selection.get("split_regions", SPLIT_REGIONS)
     if type(split_regions) is not int or split_regions <= 0:
         raise SchemaError("selection.split_regions must be a positive integer")
+    recipe_selection: dict[str, object] = dict(
+        classifier="osteosarc.alleles v1", caps=caps, low_quality_alt=low_quality_alt,
+        structural=structural, order="SHA-256 of read group, tab, read name",
+        **({"supplementary": True} if split else {}),
+    )
+    recipe_sources: dict[str, object] = {}
     recipe = dict(schema_version=1, id=spec["id"], kind="shared",
                   snapshot=dict(name=dataset.name, id=dataset.id),
-                  selection=dict(classifier="osteosarc.alleles v1", caps=caps, low_quality_alt=low_quality_alt,
-                                 structural=structural, order="SHA-256 of read group, tab, read name",
-                                 **({"supplementary": True} if split else {})),
-                  aliases=spec["targets"].get("renamed", {}), targets=targets, sources={}, members={},
+                  selection=recipe_selection,
+                  aliases=spec["targets"].get("renamed", {}), targets=targets, sources=recipe_sources, members={},
                   redistribution=spec.get("redistribution", {"license": "unresolved"}))
     if "split_depth" in selection:
-        recipe["selection"]["split_depth"] = split_depth
+        recipe_selection["split_depth"] = split_depth
     if "split_regions" in selection:
-        recipe["selection"]["split_regions"] = split_regions
+        recipe_selection["split_regions"] = split_regions
     plans = []
     for url in urls:
         mine = {n: s for n, s in subsets.items() if s["source"] == url}
@@ -832,7 +836,7 @@ def build_shared_recipe(spec, dataset, *, required=(), log=print, workers=6, req
         _add_member(recipe["members"], name, member)
     for label in sorted(results):  # the same recipe whatever order extractions finished in
         plan, members, fixtures = results[label]
-        recipe["sources"][label] = plan["source"]
+        recipe_sources[label] = plan["source"]
         for name, member in members.items():
             add(name, member)
         for subset_name, (required_subset, counts) in fixtures.items():
@@ -1144,7 +1148,10 @@ def fetch_bundle(name, *, cache=None, offline=False):
                         raise IntegrityError(f"Unexpected archive entry {member.name!r}")
                     target = safe_path(work, member.name)
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    with tar.extractfile(member) as source, open(target, "wb") as handle:
+                    extracted = tar.extractfile(member)
+                    if extracted is None:
+                        raise IntegrityError(f"Could not extract archive entry {member.name!r}")
+                    with extracted as source, open(target, "wb") as handle:
                         handle.write(source.read())
                 verify_bundle(work, sha256=release["manifest_sha256"])
                 for path in work.rglob("*"):

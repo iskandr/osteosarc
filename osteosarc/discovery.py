@@ -30,7 +30,10 @@ def list_bucket(cache, prefix, *, refresh=False, max_pages=1000):
             key = row.findtext("s:Key", namespaces=NS)
             if key is None or not key.startswith(prefix):
                 raise SchemaError("S3 returned a key outside the requested prefix")
-            files.append([key, int(row.findtext("s:Size", namespaces=NS)),
+            size_text = row.findtext("s:Size", namespaces=NS)
+            if size_text is None:
+                raise SchemaError("S3 listing entry missing Size")
+            files.append([key, int(size_text),
                           row.findtext("s:LastModified", namespaces=NS)])
         truncated = root.findtext("s:IsTruncated", namespaces=NS)
         if truncated == "false":

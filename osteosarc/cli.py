@@ -2,6 +2,7 @@
 """Command-line access using exactly the same Dataset API as Python callers."""
 
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -430,7 +431,7 @@ def repl(dataset):
     namespace = {"data": dataset, "osteosarc": osteosarc, "Dataset": Dataset}
     banner = f"{dataset!r}\n\n`data` is this snapshot, and help(data) documents it. Leave with Ctrl-D."
     try:
-        from IPython import start_ipython
+        start_ipython = importlib.import_module("IPython").start_ipython
     except ImportError:
         import code
         try:
@@ -758,7 +759,7 @@ def main(argv=None):
                 "sources" if args.command == "test-data" and args.test_data_command == "make" else None)
     if extra and (trailing is None or any(item.startswith("-") for item in extra)):
         root.error(f"unrecognized arguments: {' '.join(extra)}")
-    if extra:
+    if extra and trailing is not None:
         setattr(args, trailing, [*getattr(args, trailing), *extra])
     from .cache import Cache, is_offline_env
     from .errors import OsteosarcError

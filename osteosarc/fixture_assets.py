@@ -78,24 +78,29 @@ def fixture_paths(manifest, *, directory=None, cache=None):
         saved = Path(directory) / "manifest.json"
         if not saved.is_file() or saved.is_symlink() or json.loads(saved.read_text()) != manifest:
             raise IntegrityError(f"Offline export manifest is absent or changed: {saved}")
-    cache = (cache if cache is not None else Cache()) if directory is None else None
+        paths = {}
+        for asset in manifest["assets"]:
+            name, checksum, size = asset["filename"], asset["sha256"], asset["size_bytes"]
+            path = Path(directory) / name
+            linked = path.is_symlink() or any(
+                Path(directory).joinpath(*Path(name).parts[:i]).is_symlink()
+                for i in range(1, len(Path(name).parts)))
+            if linked or not path.is_file() or path.stat().st_size != size or digest(path) != checksum:
+                raise IntegrityError(f"Shared fixture changed: {path}")
+            paths[name] = path
+        return paths
+    cache = cache if cache is not None else Cache()
     paths = {}
     for asset in manifest["assets"]:
         name, checksum, size = asset["filename"], asset["sha256"], asset["size_bytes"]
         # This is the documented cross-consumer object convention, independent
         # of package versions or Osteosarc's per-URL acquisition receipts.
-        path = (Path(directory) / name if directory is not None else
-                cache.objects / (checksum + "".join(Path(name).suffixes)))
-        if directory is not None or path.exists():
-            linked = path.is_symlink() or (directory is not None and any(
-                Path(directory).joinpath(*Path(name).parts[:i]).is_symlink()
-                for i in range(1, len(Path(name).parts))))
-            if (linked
-                    or not path.is_file() or path.stat().st_size != size or digest(path) != checksum):
+        path = cache.objects / (checksum + "".join(Path(name).suffixes))
+        if path.exists():
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != size or digest(path) != checksum:
                 raise IntegrityError(f"Shared fixture changed: {path}")
-            if directory is None:
-                receipt = cache.import_file(path, asset["url"], sha256=checksum, size=size)
-                path = cache.path(receipt)
+            receipt = cache.import_file(path, asset["url"], sha256=checksum, size=size)
+            path = cache.path(receipt)
         else:
             receipt = cache.fetch(asset["url"], sha256=checksum, size=size)
             path = cache.path(receipt)

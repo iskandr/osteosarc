@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -417,8 +418,9 @@ class Variants(Collection):
         and retains original_contig. Set both contig options to False to use
         literal names in a custom reference. Renaming is not assembly liftover.
         """
-        from varcode import Variant as NativeVariant
-        from varcode import VariantCollection
+        varcode = importlib.import_module("varcode")
+        NativeVariant = varcode.Variant
+        VariantCollection = varcode.VariantCollection
 
         from .reads import ASSEMBLY_LENGTHS, normalize_assembly
         named = normalize_assembly(genome.reference_name)

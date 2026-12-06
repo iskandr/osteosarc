@@ -7,6 +7,7 @@ products of the same biological sample. A zero is only a measured zero.
 
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 from .errors import IntegrityError
 
@@ -80,8 +81,10 @@ def counts(row):
             if str(number) != str(value) or number < 0:
                 raise IntegrityError(f"Invalid {key}: {value!r}")
             result[key] = number
-    if all(value is not None for value in result.values()):
-        if sum(result[k] for k in COUNT_FIELDS[:3]) != result["total_reads"]:
+    total = result["total_reads"]
+    parts = [result[k] for k in COUNT_FIELDS[:3]]
+    if total is not None and all(value is not None for value in parts):
+        if sum(value for value in parts if value is not None) != total:
             raise IntegrityError("Published ref + alt + other differs from depth")
     return result
 
@@ -110,7 +113,7 @@ def vaccine_membership(variants, vaccine_rows):
     names nor protein names alone establish allele identity.
     """
     loci = defaultdict(list)
-    result = {}
+    result: dict[str, dict[str, Any]] = {}
     for v in variants:
         if v["status"] == "ready":
             chrom, pos, _, _ = v["alleles"][0]
@@ -275,8 +278,8 @@ def evidence_catalog(inputs):
                      and e["observed_before_sampling"].get("alt", 0) > 0]
     if {e["variant_id"] for e in disagreements} != set(DISCORDANCE_CONTROLS):
         raise IntegrityError("The known cross-build RNA disagreement must be retained")
-    targets = {}
-    source_summaries = []
+    targets: dict[str, dict[str, Any]] = {}
+    source_summaries: list[dict[str, Any]] = []
     for v in variants:
         a = v["annotations"]
         source = a.get("source_record", {})
