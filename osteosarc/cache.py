@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import datacache
@@ -180,7 +181,7 @@ def prune_derived(
     leftovers = sweep_staging_leftovers(
         derived, older_than_seconds=leftover_seconds, dry_run=True, now=ts,
     )
-    entries = []
+    entries: list[dict[str, Any]] = []
     if derived.is_dir():
         try:
             children = sorted(derived.iterdir(), key=lambda p: p.name)
@@ -303,9 +304,11 @@ def _retry_delay(error, attempt):
     workers don't retry together."""
     response = getattr(error, "response", None)
     retry_after = response.headers.get("Retry-After") if response is not None else None
+    if retry_after is None:
+        return 2 ** attempt * random.uniform(1, 1.5)
     try:
         seconds = float(retry_after)
-    except (TypeError, ValueError):  # absent, or given as a date
+    except (TypeError, ValueError):  # given as a date
         return 2 ** attempt * random.uniform(1, 1.5)
     return seconds if seconds <= 30 else None
 

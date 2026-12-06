@@ -23,6 +23,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 from .cache import stable_id
 from .errors import IntegrityError, SchemaError
@@ -343,7 +344,7 @@ def read_vcf_header_lines(source):
         prefix = source.read(2)
         combined = _PrefixStream(prefix, source)
         binary = gzip.GzipFile(fileobj=combined, mode="rb") if prefix == b"\x1f\x8b" else combined
-        wrapper = io.TextIOWrapper(binary, encoding="utf-8-sig", errors="replace")
+        wrapper = io.TextIOWrapper(cast(Any, binary), encoding="utf-8-sig", errors="replace")
         try:
             return _extract_header_lines(wrapper)
         finally:
@@ -502,8 +503,12 @@ def _build_entry(file, *, reviewed, raw_header, digest_hex, reviewed_columns):
             raise IntegrityError(f"VCF header sample columns for {file.key} differ from reviewed inventory: {parsed.sample_columns!r} != {cols!r}")
         cols = cols or (parsed.sample_columns if parsed else ())
         assertions = dict(parsed.header_sample_assertions if parsed else reviewed.get("header_assertions", {}))
+        def _sample_assignment(raw: dict[str, Any]) -> VcfSampleAssignment:
+            fields: dict[str, Any] = {**raw, "source_assertions": dict(raw.get("source_assertions", {}))}
+            return VcfSampleAssignment(**fields)
+
         samples = (
-            tuple(VcfSampleAssignment(**{**s, "source_assertions": dict(s.get("source_assertions", {}))}) for s in reviewed["samples"])
+            tuple(_sample_assignment(s) for s in reviewed["samples"])
             if reviewed.get("samples")
             else _assign_sample_columns(cols, reviewed_columns=reviewed_columns, header_assertions=assertions, file_claims=claims)
         )

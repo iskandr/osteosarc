@@ -39,7 +39,7 @@ Issues = "https://github.com/iskandr/osteosarc/issues"
 Dataset = "https://osteosarc.com/data/"
 
 [project.optional-dependencies]
-test = ["pytest>=8", "ruff>=0.9", "build>=1", "setuptools>=77"]
+test = ["pytest>=8", "ruff>=0.9", "ty>=1.1,<2", "pandas-stubs>=3,<4", "build>=1", "setuptools>=77"]
 docs = ["mkdocs>=1.6,<2"]
 
 [project.scripts]
@@ -67,3 +67,13 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 ignore = ["E501"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["osteosarc"]
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"

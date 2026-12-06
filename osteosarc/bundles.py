@@ -173,8 +173,9 @@ def pack_bundle(selection, destination, *, header_policy="full", size_budget=DEF
     with _publication(destination) as work:
         write_json(work / "recipe.json", selection.recipe)
         write_json(work / "acquisition.json", portable_receipts(selection.receipts))
+        manifest_sources = {}
         manifest = dict(schema_version=1, kind="osteosarc-fixture-bundle", recipe_sha256=stable_id(selection.recipe),
-                        record_encoding=RECORD_ENCODING, members=selection.members, sources={},
+                        record_encoding=RECORD_ENCODING, members=selection.members, sources=manifest_sources,
                         parent=parent, header_policy=header_policy, suitable_for_abundance=False,
                         toolchain=dict(osteosarc=__version__, pysam=pysam.__version__, samtools=pysam.__samtools_version__),
                         redistribution=selection.recipe.get("redistribution", {"license": "unresolved"}))
@@ -191,7 +192,7 @@ def pack_bundle(selection, destination, *, header_policy="full", size_budget=DEF
             exported = compact_header(header, chosen) if header_policy == "compact" else header
             exported = _write_bam(path, exported, records, counts)
             write_json(header_path, header)
-            manifest["sources"][sid] = dict(identity=selection.recipe["sources"][sid], bam=stem + ".bam",
+            manifest_sources[sid] = dict(identity=selection.recipe["sources"][sid], bam=stem + ".bam",
                 index=stem + ".bam.bai", original_header=stem + ".header.json", header_sha256=stable_id(exported),
                 records=dict(sorted(counts.items())), record_multiset_sha256=stable_id(dict(counts)),
                 record_count=sum(counts.values()))

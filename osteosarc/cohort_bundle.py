@@ -172,16 +172,18 @@ def pin_catalog(recipe, cache):
     if dataset.id != plan["snapshot_id"]:
         raise ValueError("Snapshot differs from the reviewed selection recipe")
     variants = dataset.variants("all")
-    catalog = dict(snapshot=dataset.manifest, corrections=False, variants={}, assets={})
+    catalog_variants = {}
+    catalog_assets = {}
+    catalog = dict(snapshot=dataset.manifest, corrections=False, variants=catalog_variants, assets=catalog_assets)
     for variant_id in sorted({v for c in plan["cohorts"] for v in c["variants"]}):
-        catalog["variants"][variant_id] = {k: v for k, v in asdict(variants[variant_id]).items()
-                                           if k != "annotations"}
+        catalog_variants[variant_id] = {k: v for k, v in asdict(variants[variant_id]).items()
+                                        if k != "annotations"}
     for url in sorted({c["source"] for c in plan["cohorts"]}):
         asset = dataset.file(url)
         index = dataset.file(asset.index_urls[0])
         path = dataset.download(index)
         receipt = cache.fetch(index.url, sha256=digest(path), size=path.stat().st_size)
-        catalog["assets"][url] = dict(asset=asdict(asset), index=asdict(index), index_receipt=receipt.to_dict())
+        catalog_assets[url] = dict(asset=asdict(asset), index=asdict(index), index_receipt=receipt.to_dict())
     (recipe / "catalog.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
 
 

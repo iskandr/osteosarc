@@ -39,6 +39,7 @@ import warnings
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from importlib.resources import files
+from typing import Any
 
 from .urls import BUCKET, SOURCE_REPO
 
@@ -1018,7 +1019,8 @@ def _reviewed_revisions(corrections):
                 for specification in version:
                     match = {key: glob(value["glob"]) if isinstance(value, dict) else value
                              for key, value in specification["match"].items()}
-                    changes.append(Change(**dict(specification, match=match)))
+                    change_fields: dict[str, Any] = dict(specification, match=match)
+                    changes.append(Change(**change_fields))
                 versions.append(tuple(changes))
             correction = replace(
                 correction, alternatives=(*correction.alternatives, *versions),

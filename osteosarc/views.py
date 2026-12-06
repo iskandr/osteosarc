@@ -11,6 +11,7 @@ import shutil
 import textwrap
 from collections import Counter, defaultdict
 from pathlib import PurePosixPath
+from typing import Any
 
 from .catalog import fastq_prefix, matches_fastq
 from .curation import ASSAY_NAMES, ASSAYS, normalize_provider
@@ -211,7 +212,7 @@ def _fastq_folders(sample, files):
 
 
 def _bam_rows(sample, data, local):
-    rows = []
+    rows: list[dict[str, Any]] = []
     for key in sample.bams:
         try:
             file = data.file(key) if data is not None else None
