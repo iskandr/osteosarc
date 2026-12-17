@@ -1,3 +1,3 @@
 """Single version source for imports and built distribution metadata."""
 
-__version__ = "0.15.16"
+__version__ = "0.15.17"

@@ -5,6 +5,14 @@ your version with `osteosarc --version`. Pin both the package version and your
 snapshot (by name or download date) for reproducible analyses. Full release notes are on
 [GitHub](https://github.com/iskandr/osteosarc/releases).
 
+## 0.15.17
+
+- Publish `openvax-v3` shared test data bundle ([#121](https://github.com/iskandr/osteosarc/issues/121)):
+  carries all `openvax-v2` targets and library fixtures byte-identically and adds
+  `DYNC1H1-chr14-101980529` reads across all 9 independent RNA sources (including
+  adding `June2024_pfo-004-SYS2.bam` / `71f33f4e5748f7d1` as source #41) for
+  Vaxrank's construct audit.
+
 ## 0.15.14
 
 - Generalize `osteosarc.fusions` into a data-driven cohort reconciliation engine:
