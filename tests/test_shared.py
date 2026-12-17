@@ -612,3 +612,15 @@ def test_a_sam_line_that_covers_no_reference_bases_still_has_a_one_base_span():
     assert sam_span("r\t0\tchr1\t100\t60\t40S\t*\t0\t0\t" + "A" * 40 + "\t*") == ("chr1", 99, 100)
     assert sam_span("r\t0\tchr1\t100\t60\t*\t*\t0\t0\t*\t*") == ("chr1", 99, 100)
     assert sam_span("r\t0\tchr1\t100\t60\t5S10M2D3M\t*\t0\t0\t" + "A" * 18 + "\t*") == ("chr1", 99, 114)
+
+
+def test_openvax_v3_release_record_matches_spec_digest():
+    from osteosarc.cache import stable_id
+    from osteosarc.shared import BUNDLES, published, read_json
+
+    spec = read_json(BUNDLES / "openvax-v3.spec.json")
+    release = published("openvax-v3")
+    assert spec["id"] == "openvax-v3"
+    assert release["spec_sha256"] == stable_id(spec)
+    assert release["url"].endswith("/openvax-v3/openvax-v3.tar.gz")
+    assert len(release["sha256"]) == 64 and len(release["manifest_sha256"]) == 64
