@@ -308,12 +308,21 @@ def test_remote_extraction_refuses_changed_header_source(bam, tmp_path, monkeypa
         assert len(list((cache.workspace / "derived").glob("*.over-limit.json"))) == (0 if changed else 1)
 
 
-def test_samtools_version_ignores_non_utf8_distribution_build_flags(monkeypatch):
-    from subprocess import CompletedProcess
+def test_local_extraction_and_count_run_in_process(bam, tmp_path, monkeypatch):
+    import subprocess
 
-    import osteosarc.reads as reads
-    monkeypatch.setattr(reads, "_run", lambda *a: CompletedProcess([], 0, b"samtools 1.19.2\nflags: \xab\n"))
-    assert reads._samtools_version() == "samtools 1.19.2"
+    import pysam
+
+    from osteosarc import count_reads
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("started a process"))
+    regions = [Region("chr1", 100, 160, "GRCh38")]
+    count = count_reads(bam, regions, cache=tmp_path)
+    subset = extract_reads(bam, regions, cache=tmp_path)
+    assert count.records == subset.receipt["records"] == 6
+    for receipt in (subset.receipt, subset.receipt["header_receipt"], count.receipt):
+        assert receipt["samtools_version"] == "samtools " + pysam.__samtools_version__
+        assert receipt["backend"] == "pysam.samtools"
 
 
 def test_assembly_mismatch_and_missing_index_fail_before_query(bam, tmp_path):
@@ -338,7 +347,8 @@ def test_mitochondrial_lengths_and_ambiguous_contigs():
         resolve_regions([replace(region, reference_length=16569)], header)
 
 
-def test_cram_requires_explicit_reference_and_decodes_regional_records(bam, tmp_path):
+@pytest.fixture
+def cram_pair(bam, tmp_path):
     import pysam
     # The small reference covers the queried decoy only; unused primary contigs
     # establish assembly without creating a half-gigabyte reference fixture.
@@ -361,6 +371,11 @@ def test_cram_requires_explicit_reference_and_decodes_regional_records(bam, tmp_
         read.set_tag("CB", "A")
         out.write(read)
     pysam.index(str(cram))
+    return cram, reference
+
+
+def test_cram_requires_explicit_reference_and_decodes_regional_records(cram_pair, tmp_path):
+    cram, reference = cram_pair
     region = Region("decoy", 100, 140, "GRCh38")
     with pytest.raises(CoordinateError, match="reference FASTA"):
         extract_reads(cram, [region], cache=tmp_path / "cache")
@@ -377,29 +392,18 @@ def test_a_single_barcode_string_is_not_split_into_characters():
     assert ReadFilter(barcodes=["A1", "B2"]).barcodes == ("A1", "B2")
 
 
-@pytest.mark.parametrize("help_text,options,missing", [
-    (b"--no-PG -M -X", {"fetch_pairs": True}, "--fetch-pairs"),
-    (b"--no-PG -M", {}, "-X"),
-    (b"--no-PG -M -X", {"filters": ReadFilter(barcodes=("A",))}, "-D"),
-    (b"--no-PG -M -X", {"filters": ReadFilter(query_names=("q",))}, "-N"),
-    (b"--no-PG -M -X --fetch-pairs", {"fetch_pairs": True, "unplaced_mates": False}, "-N"),
-])
-def test_missing_samtools_options_fail_before_any_acquisition(dataset, monkeypatch, help_text, options, missing):
-    from subprocess import CompletedProcess
+def test_old_embedded_samtools_fails_before_any_acquisition(dataset, monkeypatch):
+    import pysam
 
-    import osteosarc.reads as reads
     from osteosarc import OsteosarcError
 
     dataset.cache = Cache(dataset.cache.root)
     source = dataset.files.select(format="bam")[0]
     assert source.index_urls
-    def run(command, timeout):
-        assert command == ["samtools", "view", "--help"]
-        return CompletedProcess(command, 0, help_text, b"")
-    monkeypatch.setattr(reads, "_run", run)
+    monkeypatch.setattr(pysam, "__samtools_version__", "1.20")
     monkeypatch.setattr("osteosarc.cache.http_identity", lambda *a: pytest.fail("contacted source before capability check"))
-    with pytest.raises(OsteosarcError, match=missing):
-        dataset.extract_reads(source, [Region("chr1", 100, 140, "GRCh38")], **options)
+    with pytest.raises(OsteosarcError, match="1.21"):
+        dataset.extract_reads(source, [Region("chr1", 100, 140, "GRCh38")], fetch_pairs=True)
 
 
 def test_variant_selection_produces_the_same_complete_regional_records(dataset, bam, monkeypatch):
@@ -441,7 +445,8 @@ def test_query_name_filter_is_canonical_and_scopes_cache(bam, tmp_path):
     assert absent.receipt["records"] == 0
 
 
-def test_mates_with_no_position_can_be_left_out(bam, tmp_path):
+@pytest.fixture
+def paired_bam(bam, tmp_path):
     import pysam
     paired = tmp_path / "paired.bam"
     with pysam.AlignmentFile(bam) as template, pysam.AlignmentFile(paired, "wb", template=template) as output:
@@ -476,6 +481,11 @@ def test_mates_with_no_position_can_be_left_out(bam, tmp_path):
     pysam.sort("-o", str(tmp_path / "sorted.bam"), str(paired))
     paired = tmp_path / "sorted.bam"
     pysam.index(str(paired))
+    return paired
+
+
+def test_mates_with_no_position_can_be_left_out(paired_bam, tmp_path):
+    paired = paired_bam
     cache = Cache(tmp_path / "cache")
     regions = [Region("chr1", 100, 160, "GRCh38")]
     every = extract_reads(paired, regions, cache=cache, fetch_pairs=True)

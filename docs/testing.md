@@ -23,6 +23,14 @@ dicom-studies.json, pathology-slides.json, lab_results.tsv and cytometry.tsv. CI
 9.3.7, Isovar 1.17.0 and Topiary 5.55.1. Their full protein and ranking tests run in
 their own repositories.
 
+## Compare extraction with the standalone CLI
+
+The standard suite needs only the Python dependencies. For an independent
+comparison, install SAMtools 1.21 or newer and run
+`python -m pytest -q tests/cli_parity.py`. The separate CI job compares
+headers and stored record multiplicities for indexed BAM, filtered BAM,
+CRAM with a reference, mate retrieval and a local HTTP server.
+
 ## Run the documentation examples
 
 ```sh
@@ -34,7 +42,7 @@ This runs every example in the README and on each page of the site against the l
 website: each page's Python blocks in order, then its osteosarc commands. Install
 commands are listed but not run, and a block preceded by
 `<!-- docs-check: skip (reason) -->` is skipped. It starts from a fresh cache unless
-you pass `--cache DIR`. It needs network access, SAMtools, the OpenVax libraries and the
+you pass `--cache DIR`. It needs network access, the OpenVax libraries and the
 Ensembl 95 annotation. On an empty cache, check the README first so that a snapshot
 exists.
 

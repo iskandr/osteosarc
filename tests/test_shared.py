@@ -244,13 +244,10 @@ def _dync1h1_bam(path, split=False):
 
 def test_a_bundle_is_made_from_variants_and_files_and_read_back(dataset, tmp_path, monkeypatch):
     import json
-    import shutil
 
     import osteosarc.shared as shared
     from osteosarc import bundle_file, extract_reads, inspect_alignment, list_bundle
     from osteosarc.records import record_multiset
-    if shutil.which("samtools") is None:
-        pytest.skip("samtools required")
     local = tmp_path / "rna.bam"
     monkeypatch.setattr(shared, "reference_sequence", _dync1h1_bam(local))
     # The snapshot's BAM, read from the local copy.
@@ -398,12 +395,9 @@ def test_the_cli_makes_a_bundle_from_a_sample_and_variants(dataset, tmp_path, mo
 
 
 def test_making_a_bundle_fails_early_and_clearly(dataset, tmp_path, monkeypatch):
-    import shutil
 
     import osteosarc.shared as shared
     from osteosarc import inspect_alignment
-    if shutil.which("samtools") is None:
-        pytest.skip("samtools required")
     key = "rna-seq/reprocessed/BG003082/BG003082.Aligned.sortedByCoord.out.md.bam"
     # A BAM on another genome build can't hold reads for a GRCh38 variant: an error, before any reads.
     grch37 = tmp_path / "grch37.bam"
@@ -515,14 +509,11 @@ def test_selecting_from_windows_matches_selecting_from_every_record(tmp_path):
 
 
 def test_kept_templates_keep_their_split_alignments_when_the_spec_asks(dataset, tmp_path, monkeypatch):
-    import shutil
 
     import osteosarc.shared as shared
     from osteosarc import count_reads, extract_reads, generate_bundle, inspect_alignment
     from osteosarc.records import record_multiset
     from osteosarc.shared import build_shared_recipe, bundle_spec
-    if shutil.which("samtools") is None:
-        pytest.skip("samtools required")
     local = tmp_path / "rna.bam"
     monkeypatch.setattr(shared, "reference_sequence", _dync1h1_bam(local, split=True))
     monkeypatch.setattr(dataset, "inspect_alignment", lambda file, **kw: inspect_alignment(str(local), cache=dataset.cache))

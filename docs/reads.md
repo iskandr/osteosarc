@@ -8,9 +8,15 @@ raises `RecordLimitError`; complete counts and overflow results are cached for
 offline reuse. The standalone equivalent is `osteosarc.count_reads(...)`.
 
 Copy just the reads you need out of the remote BAMs into small local BAMs: test
-data for a unit test in seconds, without downloading any BAM whole. You need
-SAMtools 1.21 or newer on your PATH; reopening reads you already fetched
-doesn't.
+data for a unit test, without downloading an entire BAM. Osteosarc uses the
+SAMtools library bundled with pysam. No separate executable is required.
+
+Local header queries, extractions and counts run in the calling process.
+Local timeouts are checked around each native call. A native call that runs
+over its deadline can finish before the timeout is raised. HTTP reads and
+queries with a record limit use the same library in a Python worker so
+Osteosarc can interrupt a stalled request or stop at the first excess record.
+Receipts record the library versions and equivalent SAMtools arguments.
 
 ## Make test data
 

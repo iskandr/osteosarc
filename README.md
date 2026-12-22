@@ -20,8 +20,8 @@ clinical history.
 python -m pip install osteosarc
 ```
 
-Needs Python 3.9+ on Linux or macOS, and [SAMtools](https://www.htslib.org/) on
-your PATH to fetch reads.
+Requires Python 3.11+ on Linux or macOS. The Python package includes read
+extraction through [pysam](https://pysam.readthedocs.io/).
 
 ## Explore
 

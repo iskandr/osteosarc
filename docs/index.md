@@ -37,7 +37,7 @@ print(data.variants(gene="MAP2"))
 ```
 
 `osteosarc repl` opens Python with the data already loaded as `data`. You need
-Python 3.9+ on Linux or macOS, and SAMtools on your PATH to fetch reads.
+Python 3.11+ on Linux or macOS. Read extraction uses the installed pysam package.
 
 ## Make test data
 
