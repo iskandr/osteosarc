@@ -1063,8 +1063,7 @@ class Dataset:
             except OfflineError:
                 if self.cache.offline:
                     raise
-                require_samtools(fetch_pairs=options.get("fetch_pairs", False),
-                                 unplaced_mates=options.get("unplaced_mates", True), filters=options.get("filters"))
+                require_samtools()
                 index_path = self.download(file.index_urls[0])
             options["index"] = str(index_path)
 

@@ -26,7 +26,7 @@ REGIONS = [Region("chr1", 100, 160, "GRCh38")]
 @pytest.fixture
 def remote_bam(bam):
     """Serve actual BAM bytes with a controllable HTTP modification date."""
-    state = dict(last_modified=formatdate(EPOCH, usegmt=True), requests=[])
+    state = dict(last_modified=formatdate(EPOCH, usegmt=True), requests=[], offsets=[])
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -45,7 +45,22 @@ def remote_bam(bam):
 
         def do_GET(self):
             state["requests"].append("GET")
-            super().do_GET()
+            if "Range" not in self.headers:
+                return super().do_GET()
+            offset = int(self.headers["Range"].split("=")[1].split("-")[0])
+            state["offsets"].append(offset)
+            data = bam.read_bytes()
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {offset}-{len(data)-1}/{len(data)}")
+            self.send_header("Content-Length", str(len(data) - offset))
+            self.end_headers()
+            self.wfile.write(data[offset:])
+
+        def handle(self):
+            try:
+                super().handle()
+            except (ConnectionResetError, BrokenPipeError):
+                pass  # An indexed seek closes the preceding GET early.
 
         def log_message(self, *args):
             pass
@@ -61,6 +76,37 @@ def remote_bam(bam):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.fixture
+def distant_reads(remote_bam):
+    """Put the target well beyond the header and HTSlib's read-ahead buffer."""
+    import random
+
+    import pysam
+
+    source, bam, state = remote_bam
+    rng = random.Random(7)
+    with pysam.AlignmentFile(bam) as original:
+        header, read = original.header, next(original)
+    with pysam.AlignmentFile(bam, "wb", header=header) as output:
+        for i in range(1024):
+            read.reference_start = i * 100
+            read.set_tag("ZZ", rng.randbytes(512).hex())
+            output.write(read)
+        read.query_name = "distant"
+        read.reference_start = 1000000
+        output.write(read)
+    pysam.index(str(bam))
+    return source.url, str(bam) + ".bai", state, Region("chr1", 1000000, 1000010, "GRCh38")
+
+
+def test_http_seeks_to_indexed_region(distant_reads, tmp_path):
+    url, index, state, region = distant_reads
+    result = extract_reads(url, [region], index=index, cache=tmp_path / "cache", timeout=30)
+    with result.open() as handle:
+        assert [read.query_name for read in handle] == ["distant"]
+    assert any(offset > 0 for offset in state["offsets"])
 
 
 def acquire(operation, source, bam, cache):
@@ -88,11 +134,15 @@ def test_remote_inventory_date_mismatch_fails_before_reading(remote_bam, tmp_pat
 
 
 @pytest.mark.parametrize("offset", [0, 0.5])
-def test_matching_inventory_date_preserves_exact_regional_reads(remote_bam, tmp_path, offset):
+@pytest.mark.parametrize("limit", [None, 6])
+def test_matching_inventory_date_preserves_exact_regional_reads(remote_bam, tmp_path, offset, limit):
     import pysam
 
     source, bam, state = remote_bam
-    subset = acquire("extract", replace(source, modified=EPOCH + offset), bam, Cache(tmp_path / "cache"))
+    kwargs = dict(cache=tmp_path / "cache", index=str(bam) + ".bai", snapshot_id="frozen", max_records=limit)
+    source = replace(source, modified=EPOCH + offset)
+    assert count_reads(source, REGIONS, **kwargs).records == 6
+    subset = extract_reads(source, REGIONS, **kwargs)
     assert subset.receipt["inventory_modification"] == "matched"
     assert subset.receipt["header_receipt"]["inventory_modification"] == "matched"
     assert subset.receipt["request"]["source_modified"] == EPOCH + offset

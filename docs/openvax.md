@@ -106,8 +106,8 @@ if info.assembly == "GRCh38":
     print(corpus.path, corpus.receipt["scope"])
 ```
 
-Run the reads through Isovar, then rank with Vaxrank as usual. Fetching mates needs a
-recent SAMtools ([requirements](reads.md)). To compare your ranking with
+Run the reads through Isovar, then rank with Vaxrank as usual. See [Reads](reads.md) for mate
+selection. To compare your ranking with
 the peptides the vaccines actually used:
 
 ```python

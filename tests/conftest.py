@@ -1,4 +1,3 @@
-import shutil
 from pathlib import Path
 
 import pytest
@@ -27,8 +26,6 @@ def dataset(tmp_path):
 @pytest.fixture
 def bam(tmp_path):
     pysam = pytest.importorskip("pysam")
-    if shutil.which("samtools") is None:
-        pytest.skip("samtools required for indexed extraction integration tests")
     path = tmp_path / "input.bam"
     header = dict(HD={"VN": "1.6", "SO": "coordinate"},
                   SQ=[dict(SN="chr1", LN=248956422), dict(SN="chr2", LN=242193529)],

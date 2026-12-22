@@ -2,8 +2,7 @@
 
 The website's MAP2 vaccine target is a 22-bp deletion, but Tempus and CeGaT both
 call a different, complex change there. This example checks both against T1 tumor
-WGS reads, and shows how to check any [correction](corrections.md) against the data. It
-needs SAMtools.
+WGS reads, and shows how to check any [correction](corrections.md) against the data.
 
 ## Compare the alleles
 

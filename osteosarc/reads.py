@@ -8,13 +8,14 @@ import os
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from threading import Event, Timer
+from threading import Event, Lock, Timer
 from urllib.parse import urlsplit
 
 from .cache import (
@@ -173,8 +174,36 @@ class AlignmentInfo:
         return assembly_from_header(self.header)
 
 
+# The embedded command dispatcher shares file descriptors and option state.
+_dispatch_lock = Lock()
+
+
+def _view_worker(command):
+    """Run the same bundled view in a killable process for streams and HTTP."""
+    return [sys.executable, "-m", "osteosarc.view_worker", *command[2:]]
+
+
 def _run(command, timeout):
-    return subprocess.run(command, check=True, capture_output=True, timeout=timeout)
+    """Run local operations in-process. Never look up samtools on PATH."""
+    import pysam
+    if command[1] == "view" and any(arg.lower().startswith(("http://", "https://")) for arg in command[2:]):
+        return subprocess.run(_view_worker(command), check=True, capture_output=True, timeout=timeout)
+
+    start = time.monotonic()
+    if timeout <= 0 or not _dispatch_lock.acquire(timeout=timeout):
+        raise subprocess.TimeoutExpired(command, timeout)
+    try:
+        dispatch = {"view": pysam.samtools.view, "quickcheck": pysam.samtools.quickcheck,
+                    "index": pysam.samtools.index}[command[1]]
+        # With -o, pysam's default stdout capture would override the destination.
+        output = dispatch(*command[2:], catch_stdout="-o" not in command) or b""
+    except pysam.SamtoolsError as error:
+        raise subprocess.CalledProcessError(1, command, stderr=str(error).encode()) from error
+    finally:
+        _dispatch_lock.release()
+    if time.monotonic() - start > timeout:
+        raise subprocess.TimeoutExpired(command, timeout)
+    return subprocess.CompletedProcess(command, 0, output.encode() if isinstance(output, str) else output)
 
 
 def _recorded(path, cache):
@@ -257,7 +286,8 @@ def _run_bounded(command, output, max_records, timeout):
     command[command.index("-o") + 1] = "-"
     expired = Event()
     with tempfile.TemporaryFile() as stderr:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr)
+        producer = _view_worker(command) if command[:2] == ["samtools", "view"] else command
+        process = subprocess.Popen(producer, stdout=subprocess.PIPE, stderr=stderr)
 
         def expire():
             expired.set()
@@ -337,37 +367,20 @@ def _run_bounded(command, output, max_records, timeout):
 
 
 def _samtools_version():
-    # Distribution build flags can contain non-UTF-8 bytes after the version.
-    return _run(["samtools", "--version"], 30).stdout.splitlines()[0].decode("utf-8", errors="replace")
+    import pysam
+    return "samtools " + pysam.__samtools_version__
 
 
 def _remote_identity(url, timeout, attempts=ATTEMPTS):
     return http_identity(url, timeout, attempts=attempts)
 
 
-def require_samtools(*, header_only=False, fetch_pairs=False, unplaced_mates=True, filters=None):
-    """Fail before acquisition when the installed binary lacks required options."""
-    try:
-        result = _run(["samtools", "view", "--help"], 30)
-    except FileNotFoundError as error:
-        raise OsteosarcError("Read extraction requires samtools on PATH; install SAMtools 1.21 or newer.") from error
-    except subprocess.CalledProcessError as error:
-        # Some versions print usable help but exit nonzero.
-        result = error
-    help_text = ((result.stdout or b"") + (result.stderr or b"")).decode(errors="replace")
-    needed = ["--no-PG"]
-    if not header_only:
-        needed += ["-M", "-X"]
-        if fetch_pairs and unplaced_mates:
-            needed.append("--fetch-pairs")
-        if filters is not None and filters.barcodes:
-            needed.append("-D")
-        if (fetch_pairs and not unplaced_mates) or (filters is not None and filters.query_names):
-            needed.append("-N")
-    missing = [flag for flag in needed if not re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", help_text)]
-    if missing:
-        raise OsteosarcError("samtools view lacks required options: " + ", ".join(missing)
-                            + ". Install SAMtools 1.21 or newer; requested read filters and mate recovery cannot be omitted.")
+def require_samtools():
+    """Check the embedded version before fetching a remote header or index."""
+    import pysam
+    version = re.match(r"(\d+)\.(\d+)", pysam.__samtools_version__)
+    if not version or tuple(map(int, version.groups())) < (1, 21):
+        raise OsteosarcError("Read extraction requires pysam with embedded SAMtools 1.21 or newer")
 
 
 def _verified_receipt(directory, request):
@@ -462,7 +475,7 @@ def inspect_alignment(source, *, cache=None, snapshot_id=None, timeout=600):
         if receipt is None:
             if remote and cache.offline:
                 raise OfflineError("Alignment header is not cached")
-            require_samtools(header_only=True)
+            require_samtools()
             before = _remote_identity(location, min(timeout, 60)) if remote else None
             if before and file and file.size is not None and before["content-length"] is not None:
                 if int(before["content-length"]) != file.size:
@@ -483,7 +496,8 @@ def inspect_alignment(source, *, cache=None, snapshot_id=None, timeout=600):
                 receipt = dict(request=request, files={"header.sam": digest(work / "header.sam")},
                                inventory_modification=inventory_modification,
                                remote_identity=before, command=_recorded_command(command, work, cache),
-                               samtools_version=_samtools_version())
+                               samtools_version=_samtools_version(), pysam_version=pysam.__version__,
+                               backend="pysam.samtools")
                 write_json(work / "receipt.json", receipt)
                 share(work)
                 os.replace(work, directory)
@@ -496,9 +510,9 @@ def extract_reads(source, regions, *, cache=None, index=None, filters=None, refe
                   max_records=None):
     """Fetch the indexed union of regions, retaining original record multiplicity.
 
-    source can be an File, local BAM/CRAM, or HTTP(S) alignment URL. An index
+    source can be a File, local BAM/CRAM, or HTTP(S) alignment URL. An index
     must be listed, supplied explicitly, or exist next to a local alignment.
-    Remote requests never fall back to whole-file scans. Uses samtools -M -X;
+    Remote requests never fall back to whole-file scans. Uses pysam's embedded samtools -M -X;
     pysam validates the resulting BAM and creates its index. CRAM requires a
     local indexed reference FASTA, recorded by SHA256.
 
@@ -620,7 +634,7 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
                     raise RecordLimitError("Acquisition exceeds record limit")
         if remote and cache.offline:
             raise OfflineError("Regional reads are not cached")
-        require_samtools(fetch_pairs=fetch_pairs, unplaced_mates=unplaced_mates, filters=filters)
+        require_samtools()
         directory.parent.mkdir(parents=True, exist_ok=True)
         # Opportunistically collect stale (>24h) interrupted staging dirs (#119).
         from .cache import sweep_staging_leftovers
@@ -664,9 +678,13 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
 
             def view(regions_bed, destination, *, name_list=None, pairs=False):
                 """samtools view over these regions, with every filter; checks its output."""
-                command = ["samtools", "view", "--no-PG", "-u" if count_only else "-b", "-M", "-X", "-L", str(regions_bed),
+                direct_count = count_only and max_records is None
+                mode = "-c" if direct_count else "-u" if count_only else "-b"
+                command = ["samtools", "view", "--no-PG", mode, "-M", "-X", "-L", str(regions_bed),
                            "-q", str(filters.min_mapq), "-F", str(filters.exclude_flags),
-                           "-f", str(filters.require_flags), "-o", str(destination)]
+                           "-f", str(filters.require_flags)]
+                if not direct_count:
+                    command += ["-o", str(destination)]
                 if reference:
                     command += ["-T", str(reference)]
                 if pairs:
@@ -676,6 +694,8 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
                 if name_list:
                     command += ["-N", str(name_list)]
                 command += [location, str(local_index)]
+                if direct_count:
+                    return command, int(_run(command, left()).stdout)
                 if count_only:
                     return _run_bounded(command, None, max_records, left())
                 if max_records is None:
@@ -749,7 +769,7 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
             if count_only:
                 write_json(work / "count.json", dict(records=count))
             else:
-                pysam.index(str(output))
+                _run(["samtools", "index", str(output)], left())
             after = _remote_identity(location, min(timeout, 60)) if remote else None
             if before != after:
                 raise IntegrityError("Remote alignment changed during extraction")
@@ -773,7 +793,7 @@ def _read_regions(source, regions, *, cache=None, index=None, filters=None, refe
                            remote_identity=before,
                            header_receipt=info.receipt,
                            index_receipt=index_receipt.to_dict() if index_receipt else None,
-                           samtools_version=_samtools_version(),
+                           backend="pysam.samtools", samtools_version=_samtools_version(),
                            pysam_version=pysam.__version__,
                            # With placed mates only: the regions' records, and the mates'
                            # records outside the regions (by read name), in coordinate order.
