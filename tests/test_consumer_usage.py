@@ -73,6 +73,7 @@ def test_varcode_custom_reference_preserves_identity_and_metadata(dataset, tmp_p
 def contig_genome(tmp_path):
     pyensembl = pytest.importorskip("pyensembl")
     pytest.importorskip("varcode")
+    pytest.importorskip("pyarrow")
 
     def make(contig):
         # A noncoding transcript exercises real annotation without downloading
@@ -200,6 +201,7 @@ def test_varcode_literal_custom_contig_annotation(contig_genome):
 def test_isovar_accepts_native_variants_and_cached_alignments(bam, tmp_path):
     isovar = pytest.importorskip("isovar")
     pyensembl = pytest.importorskip("pyensembl")
+    pytest.importorskip("pyarrow")
     # Isovar looks up gene names, so index a one-gene local GTF instead of an
     # Ensembl release that would need a network install.
     gtf = tmp_path / "one-gene.gtf"
