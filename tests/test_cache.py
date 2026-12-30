@@ -188,7 +188,7 @@ def test_files_are_shareable_and_local_digests_are_remembered(tmp_path, download
     for path in (stale, leftover):
         path.write_text("{}")
         os.utime(path, (1_000_000_000, 1_000_000_000))
-    local.write_bytes(b"once more")
+    local.write_bytes(b"changed again")
     cache = Cache(tmp_path / "cache")  # pruned once a process
     cache.file_digest(local)
     assert not stale.exists() and not leftover.exists()
